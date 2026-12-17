@@ -1,0 +1,17 @@
+#include <mc_runtime.h>
+#include <cmath>
+
+constexpr float Epsilon = 1e-5f;
+
+extern "C" __global__ void rms_student(const float *x, const float *weight, float *y, int rows, int cols) {
+    // 平台启动  每块 256 个线程，沿 x 方向覆盖 rows 行。
+    // TODO BEGIN
+    // 参考分工  一个线程算一整行。用全局线程编号选行，行号达到 rows 就退出。
+    // 定位  每次传入的 cols 可能不同。它既是行宽，也是共享权重向量的长度。
+    // 第一遍  用 float 累加这一行的平方，再除以列数，得到平方的平均值。
+    // 缩放  给这个平均值加 Epsilon，再用 rsqrtf 取平方根的倒数。整行共用它。
+    // 第二遍  每个原始值乘缩放系数，再乘同列权重，写入 y 的对应位置。
+    // 自查  全零行为什么不会除以零？换到下一行，权重下标要不要加行偏移？
+
+    // TODO END
+}

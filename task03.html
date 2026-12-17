@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>练习 03 · MACA 算子实操</title><link rel="stylesheet" href="style.css"></head>
+<body><header><nav class="offnav"><a href="index.html#03">← 返回正文</a></nav></header>
+<main class="reading"><h1>相邻通道旋转位置编码（RoPE）</h1>
+<h2>算子作用</h2>
+<p>在注意力计算中，RoPE 根据词元在序列中的位置，旋转查询向量和键向量中的成对分量。这样，两个向量做点积时就能体现它们之间的相对位置。本题只实现给定向量的旋转。</p>
+<h2>数学公式</h2>
+<pre><code class="language-text">a = X[t, 2j]       b = X[t, 2j + 1]
+c = Cos[t, j]      s = Sin[t, j]
+
+Y[t, 2j]     = a × c − b × s
+Y[t, 2j + 1] = a × s + b × c
+0 ≤ t &lt; S，0 ≤ j &lt; D/2
+</code></pre>
+<h2>输入与输出</h2>
+<p>输入 X 的形状为 <code>(S, D)</code>，D 为偶数。余弦表 Cos 和正弦表 Sin 的形状均为 <code>(S, D/2)</code>。输出 Y 与 X 同形状。所有矩阵均为同一设备上按行连续存放的 <code>float32</code> 矩阵。</p>
+<p>平台负责分配显存并启动 GPU 内核。<code>__global__</code> 标明这是在 GPU 上执行的内核，<code>extern "C"</code> 让平台能按函数名找到它。请保留模板中的内核名、参数类型和顺序。</p>
+<pre><code class="language-cpp">extern &quot;C&quot; __global__ void compute(
+    const float *x, const float *cosine, const float *sine, float *out, int rows, int dim);
+</code></pre>
+<p><strong>平台启动配置</strong>　每块 256 个线程，沿 x 方向覆盖 <code>rows × dim</code> 个输出。块数向上取整，读写前请按所选的线程分工检查边界。</p>
+<p><code>rows</code> 和 <code>dim</code> 分别为 S 和 D。<code>cosine</code> 和 <code>sine</code> 指向检测程序提供的两张表。请将全部通道的旋转结果写入 <code>out</code>。输出缓冲区由检测程序分配。请写完全部输出元素，不得修改输入或越界读写。</p>
+<p><strong>尺寸范围</strong>　1 ≤ S ≤ 8,192，2 ≤ D ≤ 128，D 为偶数。</p>
+<p>输入均为有限数，不考核空张量、NaN、Inf、非连续存储或其他精度。</p>
+<h2>示例</h2>
+<pre><code class="language-text">X   = [[0.3, 0.4, 0.5, 0.6]]
+Cos = [[0, 1]]
+Sin = [[1, 0]]
+Y   = [[-0.4, 0.3, 0.5, 0.6]]
+</code></pre>
+<p>第一对通道 <code>(0.3, 0.4)</code> 旋转 90° 后得到 <code>(−0.4, 0.3)</code>，第二对旋转 0° 后保持原值。</p>
+<h2>作答方式</h2>
+<p>首次作答时，在实例终端复制本题模板。已有答题文件时可跳过。</p>
+<pre><code class="language-bash">mkdir -p /data/exam
+cp -n /mnt/moark-models/MACA/task03.maca /data/exam/task03.maca
+</code></pre>
+<p><code>-n</code> 会保留已有文件。请在 <code>/data/exam/task03.maca</code> 中作答。<strong>请勿修改文件名或保存路径。</strong></p>
+<p>请使用 <strong>MACA C++</strong>，在 <code>compute</code> 的 <code>TODO BEGIN</code> 与 <code>TODO END</code> 之间补全计算。只提交 GPU 内核，启动代码由平台提供。</p>
+<p><strong>参考思路</strong>　每行按 <code>(0, 1)、(2, 3)、…</code> 配对。每对通道共用一个角度，所以两张表每行各有 <code>dim / 2</code> 项。</p>
+<p>设全局线程编号为 <code>i</code>，下面两种分工任选一种。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>线程分工</th>
+<th>读写前的返回条件</th>
+<th>该线程写入的位置</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>一个线程处理一个元素</td>
+<td><code>i &gt;= rows * dim</code></td>
+<td><code>out[i]</code></td>
+</tr>
+<tr>
+<td>一个线程处理一对通道</td>
+<td><code>i &gt;= rows * (dim / 2)</code></td>
+<td><code>out[2*i]</code> 和 <code>out[2*i+1]</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>每次检测会重新生成输入，部分尺寸会在题面范围内变化。平台用 <code>mxcc</code> 生成设备模块，按上述配置启动内核。每个阶段都会运行 GPU 内核。检测程序逐项核对输出数值，确认输入内容没有被修改，并检查输出缓冲区两端的保护区是否完好。</p>
+<p>逐元素误差须满足 <code>|实际值 − 参考值| ≤ atol + rtol × |参考值|</code>，其中 <code>atol = 2e-6</code>，<code>rtol = 2e-6</code>。五个阶段全部通过即合格，只考核正确性。</p>
+<p>保存后，回到模力方舟认证页，点击<strong>开始检测</strong>。</p>
+<p><strong>算力使用提示</strong></p>
+<p>请选择沐曦 GPU 和已安装 MACA SDK 的镜像。</p>
+<h2>学习衔接</h2>
+<p>《L2 学习指南》第 03 课　把实战营第 1 课 §05 的地址计算用在角度表上。对照 TileOPs 的 RoPE 相邻配对分支，画出一行输入的每两列共用哪一个角度。</p><a download href="templates/task03.maca">下载作答模板</a></main></body></html>

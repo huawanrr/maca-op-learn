@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>矩阵转置 · MACA 算子实操</title><link rel="stylesheet" href="style.css"></head>
+<body><header><nav class="offnav"><a href="index.html#02">← 返回正文</a></nav></header>
+<main class="reading"><p class="tag">02　/　矩阵转置</p><h1>把一行写成一列</h1><p>把一张表的行和列互换，连一次加法都不用做。麻烦在于，原本挨在一起的三个数，换到输出矩阵里就隔开了。我们跟着第一行的 <code>1、2、9</code> 走一遍，看看怎样让读和写都沿着连续地址进行。</p>
+<h3>行列交换</h3>
+<p>矩阵转置（Transpose）将形状为 (M, N) 的矩阵 X 变为形状为 (N, M) 的矩阵 Y，满足 <strong>Y[c, r] = X[r, c]</strong>。元素的值保持不变，行、列下标互换。</p>
+<p><code>X = [[1, 2, 9], [4, 5, 6]]</code></p>
+<p><code>Y = [[1, 4], [2, 5], [9, 6]]</code></p>
+<p>按行连续存储时，跨过一行要跳过该行的全部元素。X 的每行有 N 个元素，Y 的每行有 M 个元素。因此，数值 9 在 X 中的偏移为 0 × 3 + 2 = 2，在 Y 中的偏移为 2 × 2 + 0 = 4。两个偏移都以元素为单位。</p>
+<h3>二维线程索引</h3>
+<p>将线程块组织成 16 × 16 的二维区域，x 方向对应输入列，y 方向对应输入行。两个方向分别按输入列数和行数向上取整，边缘块中的线程需要同时检查行、列范围。</p>
+<pre><code class="language-cpp">int c = blockIdx.x * blockDim.x + threadIdx.x;
+int r = blockIdx.y * blockDim.y + threadIdx.y;
+if (r &lt; rows &amp;&amp; c &lt; cols)
+    out[c * rows + r] = x[r * cols + c];
+</code></pre>
+<p>固定行号 r，让列号 c 增加 1。读地址前进 1 个元素，写地址却前进 M 个元素。当 M 较大时，相邻线程的写请求分散到多个地址段，单次内存事务中真正用到的数据比例降低。</p>
+<h3>怎样让读和写都沿着行进行</h3>
+<p><strong>分块（Tiling）</strong> 是把大矩阵划成若干小矩形，每个小矩形称为一个 Tile。前面讲的 Block 是一组线程，Tile 是这组线程要处理的数据。矩阵转置中，一个线程块可以先把一块输入搬进共享内存，再调整线程与元素的对应关系，最后把转置结果写回显存。</p>
+<p>取左上角的 4 × 4 小块。读入时，第一组线程依次读取 X[0,0]、X[0,1]、X[0,2]、X[0,3]。写回时，这组线程要连续写入 Y 的第 0 行，需要的却是 X[0,0]、X[1,0]、X[2,0]、X[3,0]。负责写 Y[0,1] 的线程，要取出另一个线程刚刚存下的 X[1,0]。</p>
+<p>这就是<strong>块内同步</strong>的用途。所有线程先把各自的数据写进共享内存，在同一处等待，等整个块的数据都准备好，再按列取数。MACA 中的 <code>__syncthreads()</code> 提供这样的同步点。处理边缘块时，越界线程可以跳过读写，仍要和其他线程一起到达同步点。</p>
+<figure data-lesson="transpose" id="fig-transpose"></figure>
+
+<p>把这个过程写回 16 × 16 的线程块。<code>r0</code> 和 <code>c0</code> 是输入小块左上角的行、列号。这里先保留原来的行宽，观察搬运方向。</p>
+<pre><code class="language-cpp">__shared__ float tile[16][16];
+int tx = threadIdx.x, ty = threadIdx.y;
+int r0 = 16 * blockIdx.y;
+int c0 = 16 * blockIdx.x;
+if (r0 + ty &lt; rows &amp;&amp; c0 + tx &lt; cols)
+    tile[ty][tx] =
+        x[(r0 + ty) * cols + c0 + tx];
+__syncthreads();
+if (c0 + ty &lt; cols &amp;&amp; r0 + tx &lt; rows)
+    out[(c0 + ty) * rows + r0 + tx] =
+        tile[tx][ty];
+</code></pre>
+<p>跟踪 <code>tile[2][5]</code>。它由 (tx, ty) = (5, 2) 读入，交给 (2, 5) 写出。写出时固定 ty，tx 每加一，输出地址就前进一个元素。这样交换的是块内线程的分工，两侧的全局访存都能沿行展开。</p>
+<p>右边界若只剩 3 列，tx = 5 的线程不负责读入，却可能要写出另一线程读到的值。因此两次判断分别保护读和写，所有线程都要走到中间的同步点。</p>
+<h3>为什么换到共享内存后，按列读仍可能排队</h3>
+<p>把数据搬进共享内存后，线程能否同时读到各自需要的数，取决于这些数在内部怎样分布。共享内存内部有多个可以并行服务的存储体，称为 <strong>Bank</strong>。</p>
+<p>用一个简化模型计算上面的转置。假设有 4 个 Bank，每个 Bank 每轮能提供一个 4 字节的字，连续的 FP32 元素依次落到 0、1、2、3 号 Bank，然后循环。把小块起点记作 0，元素偏移量除以 4 的余数就是 Bank 编号。下面让 4 个线程同时读取 4 个数，最后一行试着在每行末尾多留一个空位。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>读取位置</th>
+<th>元素偏移量</th>
+<th>Bank 编号</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>第 0 行</td>
+<td>0、1、2、3</td>
+<td>0、1、2、3</td>
+</tr>
+<tr>
+<td>第 0 列</td>
+<td>0、4、8、12</td>
+<td>0、0、0、0</td>
+</tr>
+<tr>
+<td>补位后读列</td>
+<td>0、5、10、15</td>
+<td>0、1、2、3</td>
+</tr>
+</tbody>
+</table></div>
+<p>按行读时，四个请求各占一个 Bank，一轮就能完成。按列读时，四个不同的字都要从 0 号 Bank 取出，需要四轮。当同一条访存指令中的多个请求需要同一个 Bank 提供不同的字，而它一次服务不完时，请求就要分批处理。这种现象称为 <strong>Bank 冲突（Bank Conflict）</strong>。</p>
+<p>在每行末尾留一个空位，行步长就从 4 变成 5，下一行的起点恰好向后错开一个 Bank。这种做法称为<strong>填充（Padding）</strong>。改变的只有共享内存里临时小块的布局，输入和输出矩阵的形状都保持不变。</p>
+<figure data-lesson="02" id="fig-02"></figure>
+
+<p>如果多个线程读取的是同一个字，支持广播的硬件可以读一次再分发给多个线程。分析冲突时，要同时看 Bank 编号和具体地址。上面的 4 个 Bank 仅用于演算，实际是否值得填充取决于硬件映射、访问宽度和额外占用的共享内存。</p>
+<p>对应到刚才的内核，只把声明换成 <code>__shared__ float tile[16][17];</code>。每块多占 16 × 4 = 64 字节，转置后的两次相邻取数从相隔 16 个字变成相隔 17 个字。额外一列仅用于改变地址映射，读写坐标不变。实际能减少多少冲突，还要看设备的 Bank 数、每个 Bank 的宽度和同一轮参与访问的线程。</p>
+<h3>多补一列和多补两列，效果一样吗</h3>
+<p>沿用四个 Bank 的例子，设每个元素占一个字，首地址对应 Bank 0。用 <code>S</code> 表示相邻两行起点之间相隔的字数。四个线程同时读第 0 列时，第 r 个线程访问的 Bank 编号是 <code>(r × S) % 4</code>。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th style="text-align: right;">行跨度 S</th>
+<th>四个字地址</th>
+<th>对应的 Bank</th>
+<th style="text-align: right;">最忙的 Bank 要服务几个不同地址</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">4</td>
+<td>0、4、8、12</td>
+<td>0、0、0、0</td>
+<td style="text-align: right;">4</td>
+</tr>
+<tr>
+<td style="text-align: right;">5</td>
+<td>0、5、10、15</td>
+<td>0、1、2、3</td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr>
+<td style="text-align: right;">6</td>
+<td>0、6、12、18</td>
+<td>0、2、0、2</td>
+<td style="text-align: right;">2</td>
+</tr>
+</tbody>
+</table></div>
+<p>从 5 改到 6，虽然多留出一个位置，访问却又集中到了两个 Bank。判断是否值得补列，可以先把<strong>同一条指令里各线程的地址</strong>写下来，再按 Bank 数取余。若改成一条指令读取多个字，就要把每次访问覆盖的字也算进去。</p><script defer src="trace.js"></script></main></body></html>

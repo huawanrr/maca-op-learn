@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>练习 06 · MACA 算子实操</title><link rel="stylesheet" href="style.css"></head>
+<body><header><nav class="offnav"><a href="index.html#06">← 返回正文</a></nav></header>
+<main class="reading"><h1>逐行 Softmax</h1>
+<h2>算子作用</h2>
+<p>注意力机制会为每个查询计算一行分数。Softmax 把这些分数转换成一组权重，分数越高，分到的权重越大。每行权重之和为 1。</p>
+<h2>数学公式</h2>
+<pre><code class="language-text">m[i] = maxₖ X[i, k]
+s[i] = Σₖ exp(X[i, k] − m[i])
+Y[i, j] = exp(X[i, j] − m[i]) / s[i]
+
+0 ≤ i &lt; R，0 ≤ j, k &lt; C
+</code></pre>
+<h2>输入与输出</h2>
+<p>输入 X 是形状为 <code>(R, C)</code> 的二维 <code>float32</code> 设备矩阵。沿每一行独立计算 Softmax，输出 Y 与 X 的形状、类型和设备相同。两个矩阵均按行连续存放。</p>
+<p>平台负责分配显存并启动 GPU 内核。<code>__global__</code> 标明这是在 GPU 上执行的内核，<code>extern "C"</code> 让平台能按函数名找到它。请保留模板中的内核名、参数类型和顺序。</p>
+<pre><code class="language-cpp">extern &quot;C&quot; __global__ void softmax_student(
+    const float *x, float *y, int rows, int cols);
+</code></pre>
+<p><strong>平台启动配置</strong>　每块 256 个线程，沿 x 方向覆盖 <code>rows</code> 行。每个有效线程处理一行。块数向上取整，读写前请排除越界线程。</p>
+<p><code>rows</code> 和 <code>cols</code> 分别为行数 R 和列数 C。每行的最大值和指数和仅由该行的 C 个元素决定。将归一化结果写入 <code>y</code>。输出缓冲区由检测程序分配。请写完全部输出元素，不得修改输入或越界读写。</p>
+<p><strong>尺寸范围</strong>　3 ≤ R ≤ 2,048，1 ≤ C ≤ 4,093。</p>
+<p>输入均为有限数，不考核空张量、NaN、Inf、非连续存储或其他精度。</p>
+<h2>示例</h2>
+<pre><code class="language-text">X = [[  1,   2,   3],
+     [101, 102, 103],
+     [ -5,  -5,  -5]]
+
+Y ≈ [[0.090031, 0.244728, 0.665241],
+     [0.090031, 0.244728, 0.665241],
+     [0.333333, 0.333333, 0.333333]]
+</code></pre>
+<p>前两行相差同一个常数。各自减去行最大值后都得到 <code>[−2, −1, 0]</code>，所以概率相同。第三行三个分数相等，每项概率都是 1/3。</p>
+<h2>作答方式</h2>
+<p>首次作答时，在实例终端复制本题模板。已有答题文件时可跳过。</p>
+<pre><code class="language-bash">mkdir -p /data/exam
+cp -n /mnt/moark-models/MACA/task06.maca /data/exam/task06.maca
+</code></pre>
+<p><code>-n</code> 会保留已有文件。请在 <code>/data/exam/task06.maca</code> 中作答。<strong>请勿修改文件名或保存路径。</strong></p>
+<p>请使用 <strong>MACA C++</strong>，在 <code>softmax_student</code> 的 <code>TODO BEGIN</code> 与 <code>TODO END</code> 之间补全计算。只提交 GPU 内核，启动代码由平台提供。</p>
+<p><strong>参考思路</strong>　用一个线程处理一行。检查行号后，先求行最大值，再累加减去最大值后的指数，最后写出每一列的概率。整行可能全为负数，求最大值时可以用该行首项作为初值。</p>
+<p>每次检测会重新生成输入，部分尺寸会在题面范围内变化。平台用 <code>mxcc</code> 生成设备模块，按上述配置启动内核。每个阶段都会运行 GPU 内核。检测程序逐项核对输出数值，确认输入内容没有被修改，并检查输出缓冲区两端的保护区是否完好。</p>
+<p>逐元素误差须满足 <code>|实际值 − 参考值| ≤ atol + rtol × |参考值|</code>，其中 <code>atol = 1e-8</code>，<code>rtol = 2e-5</code>。五个阶段全部通过即合格，只考核正确性。</p>
+<p>保存后，回到模力方舟认证页，点击<strong>开始检测</strong>。</p>
+<p><strong>算力使用提示</strong></p>
+<p>请选择沐曦 GPU 和已安装 MACA SDK 的镜像。</p>
+<h2>学习衔接</h2>
+<p>《L2 学习指南》第 06 课　回看实战营第 2 课 §02 的 Softmax 练习。对照 TileOPs 的 Softmax 测试，把整行分数同时加上一个很大的数，预测概率是否改变。</p><a download href="templates/task06.maca">下载作答模板</a></main></body></html>

@@ -1,0 +1,13 @@
+#include <mc_runtime.h>
+
+extern "C" __global__ void compute(const float *a, const float *b, float *out, int n) {
+    // 平台启动  每块 256 个线程，沿 x 方向覆盖 n 个元素。
+    // TODO BEGIN
+    // 参考分工  每个线程算一项。a、b 各有 n 个数，只写 out。
+    // 定位  blockIdx.x 是块号，blockDim.x 是每块线程数，threadIdx.x 是块内编号。
+    //       前面的块占了多少个位置？再加上块内编号，就得到全局下标。
+    // 边界  先判断下标是否小于 n，再读取同一位置的两个数，相加后写回。
+    // 自查  n=300 时，第二块有多少个线程需要写入？
+
+    // TODO END
+}

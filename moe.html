@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MoE 进阶讲义 · MACA 算子实操</title><link rel="stylesheet" href="style.css"></head>
+<body><header><nav class="offnav"><a href="index.html#reuse">← 返回正文</a></nav></header>
+<main class="reading"><h1>第 09 课进阶 · 一行输入，要读几次？</h1>
+<p><a href="index.html#09">回到第 09 课</a> · <a href="learning.html#reuse">打开分步演示</a> · <a href="task09.html">查看题面</a></p>
+<p>第 07 题选出专家，第 08 题让专家完成一次矩阵乘法。现在跟着第 128 行走进专家内部，看看三次矩阵乘法怎样连起来。平台已经把输入分好组，每道题都可以单独做。</p>
+<p><strong>准备作答</strong>　读完前四节，在 <a download href="templates/task09.maca">MACA C++ 模板</a> 里写一个 GPU 内核。</p>
+<p><strong>想继续优化</strong>　从第五节起，把同一行放回参赛时的大矩阵里，看哪些优化值得迁移。后半篇无需额外提交。</p>
+<h2>1　沿第 128 行走一遍</h2>
+<p>专家 0 有 3 行，专家 1 有 2 行。每位专家各自补齐到 128 行。输入和输出要给填充行留位置，路由权重只存 5 个数。所有下标从 0 开始。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>你拿到的物理行</th>
+<th>专家</th>
+<th>在专家内排第几行</th>
+<th>去哪里取路由权重</th>
+<th>写到哪里</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2</td>
+<td>0</td>
+<td>2</td>
+<td>2</td>
+<td><code>out[2]</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td>0</td>
+<td>3，已超出</td>
+<td>跳过</td>
+<td>第 3 行全部写零</td>
+</tr>
+<tr>
+<td><strong>128</strong></td>
+<td><strong>1</strong></td>
+<td><strong>0</strong></td>
+<td><strong>3</strong></td>
+<td><strong><code>out[128]</code></strong></td>
+</tr>
+<tr>
+<td>129</td>
+<td>1</td>
+<td>1</td>
+<td>4</td>
+<td><code>out[129]</code></td>
+</tr>
+<tr>
+<td>130</td>
+<td>1</td>
+<td>2，已超出</td>
+<td>跳过</td>
+<td>第 130 行全部写零</td>
+</tr>
+</tbody>
+</table></div>
+<p>先算 <code>row = 128 * blockIdx.x + blockIdx.y</code>。用 <code>group_idx_for_bx[blockIdx.x]</code> 查专家 e，再减去 <code>group_padded_offsets[e]</code> 得到组内行号。<strong>先判断这一行是否有效</strong>，有效时才加上 <code>group_offsets[e]</code> 查权重。</p>
+<p>取第 128 行，暂时把每个向量缩成一个数。输入 x = 2，三个矩阵的权重依次为 0.5、1、3，路由权重为 0.5。</p>
+<pre><code class="language-text">              Gate  2 × 0.5 = 1  →  SiLU(1) ≈ 0.731
+             ↗                                      ↘
+输入 x = 2                                            相乘 ≈ 1.462
+             ↘                                      ↗          ↓
+              Up    2 × 1   = 2                         Down × 3 ≈ 4.386
+                                                               ↓
+                                                     路由 × 0.5 ≈ 2.193
+</code></pre>
+<p>Gate 控制每个中间特征通过多少，Up 提供特征，Down 把中间向量投影回输出宽度。<code>SiLU(g) = g / (1 + exp(−g))</code>。Gate 的作用在专家内部，路由权重作用在整行输出上。把路由权重提前乘到 x 上会改变 SiLU 的输入，通常会算错。</p>
+<p><strong>先验算</strong>　把路由权重从 0.5 换成 1，输出应加倍。把 Gate 的权重换成 0，输出应为 0。可以用这两个变化定位忘乘权重或漏做门控的问题。</p>
+<h2>2　让 Gate 和 Up 共用一次读取</h2>
+<p>把输入宽度恢复为 H，中间宽度记为 D。先固定专家 e 和中间通道 j。最容易想到的写法是分开做两次长度为 H 的点积。</p>
+<pre><code class="language-cpp">for (int p = 0; p &lt; H; ++p) g += __half2float(x[p]) * __half2float(wg[p]);
+for (int p = 0; p &lt; H; ++p) u += __half2float(x[p]) * __half2float(wu[p]);
+</code></pre>
+<p>这里只看一个通道。<code>wg</code> 和 <code>wu</code> 分别指向 Gate、Up 权重矩阵第 j 行的起点，扁平偏移都是 <code>(e * D + j) * H</code>。<code>g</code> 和 <code>u</code> 从 FP32 的零开始累加。现在只改一件事，把两个循环合在一起。</p>
+<pre><code class="language-cpp">for (int p = 0; p &lt; H; ++p) {
+    float v = __half2float(x[p]);
+    g += v * __half2float(wg[p]);
+    u += v * __half2float(wu[p]);
+}
+</code></pre>
+<p><strong>看变量 <code>v</code> 的两次使用。</strong> 对同一个 p，线程取出一份输入，转成 float 后喂给两条乘加链。以 H = 64 为例，这一对点积对 x 的显式读取从 128 次降到 64 次。两组权重依然各读 64 次。缓存命中、编译器优化和其他通道的重复读取都会影响真实流量，不能由此推算耗时减半。</p>
+<h2>3　把一个点积交给 32 个线程</h2>
+<p>平台给每行一个 <code>(32, 8)</code> 的线程块。把 <code>threadIdx.y</code> 看作 8 个小组的组号，<code>threadIdx.x</code> 是组内编号 lane。小组 0 依次处理通道 0、8、16……，小组 1 处理 1、9、17……。这就是为什么通道循环的步长是 8。</p>
+<p>让 H = 35。小组 0 正在计算通道 0，给上节的循环换一个起点和步长。</p>
+<pre><code class="language-cpp">for (int p = lane; p &lt; H; p += 32) {
+    float v = __half2float(x[p]);
+    g += v * __half2float(wg[p]);
+    u += v * __half2float(wu[p]);
+}
+</code></pre>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>线程编号</th>
+<th>0</th>
+<th>1</th>
+<th>2</th>
+<th>3</th>
+<th>…</th>
+<th>31</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>第一轮读取 p</td>
+<td>0</td>
+<td>1</td>
+<td>2</td>
+<td>3</td>
+<td>…</td>
+<td>31</td>
+</tr>
+<tr>
+<td>第二轮读取 p</td>
+<td>32</td>
+<td>33</td>
+<td>34</td>
+<td>跳过</td>
+<td>…</td>
+<td>跳过</td>
+</tr>
+</tbody>
+</table></div>
+<p>相邻线程访问相邻元素，硬件有机会合并访存。此时每个线程手里只有部分和。<strong>先归约，再做 SiLU</strong>，因为对各份部分和分别做非线性变换再相加，结果会变。</p>
+<pre><code class="language-cpp">for (int step = 16; step &gt; 0; step &gt;&gt;= 1)
+    g += __shfl_down_sync(__activemask(), g, step, 32);
+</code></pre>
+<p>Shuffle 让线程直接读取同组其他线程的寄存器值。第一轮 lane 0 取 lane 16，下一轮再取已合并了 lane 24 的 lane 8。距离依次为 16、8、4、2、1，最后 lane 0 持有整组的和。对 u 也做同样的归约。这里的 32 是本题指定的逻辑分组宽度。</p>
+<p><strong>常见错误</strong>　H 只有 3 时，编号 3 到 31 的线程没有数据可读。保留初始零并参加归约。不要让它们提前退出，后面还有全块同步。</p>
+<h2>4　让八个小组共享一行中间结果</h2>
+<p>令 D = 10。小组 0 算出 <code>hidden[0]</code> 和 <code>hidden[8]</code>，小组 1 算出 <code>hidden[1]</code> 和 <code>hidden[9]</code>。接下来小组 0 计算第一个输出通道时，需要全部 10 个值，包括刚才由其他组算出的 8 个。</p>
+<pre><code class="language-cpp">extern __shared__ float hidden[];
+</code></pre>
+<p>平台为一个块留了 <code>D × sizeof(float)</code> 字节的共享内存。先由各组的 lane 0 写完自己负责的所有通道，<strong>退出通道循环后</strong>，整块线程在同一处执行 <code>__syncthreads()</code>。把同步写在循环里会让只循环一次的小组和循环两次的小组无法正确会合。</p>
+<p>接着用 Down 的第 j 行对整条 hidden 做点积。这里权重起点变为 <code>(e * H + j) * D</code>，内层遍历 D。复用上一节的分工和归约，最后乘路由权重，再转成 FP16 写回。最大 D = 256 时，一行 FP32 中间值只占 <strong>1 KiB</strong>。在块内传递就能省掉把整行写回显存再读出的步骤。</p>
+<p><strong>到这里就可以作答。</strong> 在<a href="task09.html">第 09 题</a>中补全 <code>fused_moe_student</code>。先核对填充行、归约和写回，再看耗时。下面讨论另一种规模下的选择。</p>
+<h2>5　把这一行放回真实的参赛矩阵</h2>
+<p>参赛方案使用 TileLang，在 C500 上处理大矩阵。课堂保留相同的专家计算，用 MACA C++ 在 C550 上完成。两边都要让 Gate 和 Up 复用输入，但能在片上留下多少数据，取决于线程块负责的工作量。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>设计问题</th>
+<th>第 09 题 MACA</th>
+<th>参赛方案</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>一个线程块负责什么</td>
+<td>一个补齐后的物理行</td>
+<td>多行与部分输出列组成的小矩阵</td>
+</tr>
+<tr>
+<td>两次投影怎样交接</td>
+<td>同一块内共享一行 FP32 hidden</td>
+<td>第一阶段写 FP16 中间矩阵，第二阶段计算 Down 并加权</td>
+</tr>
+<tr>
+<td>填充行怎样处理</td>
+<td>主动写零，输出初值不可依赖</td>
+<td>按当时的约定，只写有效行，填充行保持原值</td>
+</tr>
+<tr>
+<td>哪些配置能改</td>
+<td>学员在给定网格内编写内核</td>
+<td>参赛实现可以划分执行阶段、选择分块与调度方式</td>
+</tr>
+</tbody>
+</table></div>
+<p>为什么大矩阵要分两阶段？取参赛配置中的 D = 2048。如果一个块同时保存 128 行完整 FP32 hidden，就要 <code>128 × 2048 × 4 = 1 MiB</code>。当时的做法是沿输出列分块，第一阶段直接把门控结果写入中间矩阵 <code>up_logits</code>，第二阶段再从中读取。名字沿用了 Up，里面存的已经是 <code>SiLU(Gate) × Up</code>。融合仍然省去了单独保存 Gate、Up 两份完整矩阵的开销。</p>
+<h3>实验 A　为什么多放一块权重，反而变慢？</h3>
+<p>参赛主块的一次计算覆盖 128 行、128 个输出通道，沿点积方向每次前进 64 个元素。这一小片矩阵叫 tile。LDS 是线程块共享的片上存储。先算需要同时摆下的东西。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>同时放在 LDS 里的数据</th>
+<th style="text-align: right;">占用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>一块输入，128 × 64 个 FP16</td>
+<td style="text-align: right;">16 KiB</td>
+</tr>
+<tr>
+<td>输入和一块权重</td>
+<td style="text-align: right;">32 KiB</td>
+</tr>
+<tr>
+<td>输入、Gate 权重和 Up 权重</td>
+<td style="text-align: right;">48 KiB</td>
+</tr>
+</tbody>
+</table></div>
+<p>技术报告做过一个小实验，只额外占用共享内存，观察第一阶段的耗时。每块占用从 <strong>32 KiB 增至 40 KiB</strong> 时，耗时从 <strong>3.683 ms 增至 6.092 ms</strong>。报告把拐点归因于同一计算单元能同时驻留的线程块从两个降到一个，等待访存时可切换的工作变少。这个数值来自当时的设备、内核和配置。</p>
+<p>因此参赛方案保留输入，让两组权重轮流使用同一块共享内存。课堂里也有相同的取舍。先算清一行 hidden 只需多少空间，再决定是否值得增加缓冲区。</p>
+<h3>实验 B　为什么改一下存放顺序就能提速？</h3>
+<p>把共享内存想成多组能并行服务的存储单元，称为 bank。如果多个线程同时访问同一 bank 中不同的地址，访问可能要分批完成。MMA 是矩阵乘加运算，执行它的线程要按特定模式取小矩阵。顺着行写入很方便，却可能在随后取数时产生冲突。</p>
+<p>参赛版 v41 给共享内存中的矩阵指定了 swizzle 布局。它重排物理存放位置，让读取时的请求更分散，数学上的行列关系不变。在源码中可以找到 <code>make_mma_swizzle_layout(..., vecSize=4)</code>。这里讨论的是块内数据布局，和改变线程块执行次序是两种不同的操作。</p>
+<p>课堂的 hidden 是一维数组。看到 AI 建议“加 swizzle”时，先画出同一时刻 32 个线程各读哪个地址。没有相应的访问冲突证据，就先保留简单的连续布局。</p>
+<h3>实验 C　把下一块权重提前读到哪里？</h3>
+<p>共用一块权重缓冲区后出现了新的等待。Gate 还在读，Up 暂时不能覆盖它。参赛版 v42 把“从显存读取”和“覆盖共享内存”拆成两个动作。</p>
+<pre><code class="language-text">原顺序    计算 Gate → 从显存取 Up 权重 → 写入共享内存 → 计算 Up
+新顺序    发出 Up 读取 → 计算 Gate → 确认旧权重读完 → 转存并同步 → 计算 Up
+             └─ 先用线程寄存器暂存，争取让取数与计算重叠 ─┘
+</code></pre>
+<p>代价也能算出来。128 × 64 个 FP16 分给 256 个线程，每个线程多拿 32 个半精度数，紧凑存放约需 16 个 32 位寄存器。报告中的主路径从每线程 234 个寄存器升到 250 个。循环展开也会延长临时变量的存活时间，所以同一版重新调整了展开因子。要单独验证预取的贡献，下一轮就得固定展开因子再比较。</p>
+<h3>实验 D　最后一个块只剩 32 行怎么办？</h3>
+<p>假设某个专家收到 160 行，前 128 行装满一块，第二块只有 32 行有效。用 128 行矩阵块处理它，要多算 96 行。若改用 64 行矩阵块，只多算 32 行。只计算第二块，行方向的工作量从 128 降到 64。第一个满块没有变化。</p>
+<p>另一条执行路径需要额外启动内核。参赛代码先根据总块数和专家数决定是否生成这条路径，再按每块的真实行数决定谁接手。课堂已经为每行单独启动一个线程块，保留“填充行写零后整块返回”就能跳过这些行的矩阵运算。</p>
+<h2>6　怎样读一张优化成绩表？</h2>
+<p>以下为技术报告第 5.4 节的<strong>历史版本对照</strong>，单位为毫秒。三列是三种参赛配置。在同一列内从上往下读。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>版本</th>
+<th>改动</th>
+<th style="text-align: right;">配置 1</th>
+<th style="text-align: right;">配置 2</th>
+<th style="text-align: right;">配置 3</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>v40</td>
+<td>固定按形状选择的调度规则</td>
+<td style="text-align: right;">3.05</td>
+<td style="text-align: right;">5.45</td>
+<td style="text-align: right;">10.39</td>
+</tr>
+<tr>
+<td>v41</td>
+<td>调整共享内存布局</td>
+<td style="text-align: right;">2.761</td>
+<td style="text-align: right;">4.975</td>
+<td style="text-align: right;">9.510</td>
+</tr>
+<tr>
+<td>v42</td>
+<td>暂存 Up 权重并重配循环展开</td>
+<td style="text-align: right;">2.678</td>
+<td style="text-align: right;">4.734</td>
+<td style="text-align: right;">8.905</td>
+</tr>
+</tbody>
+</table></div>
+<p>拿配置 3 练习。v40 到 v41 的耗时下降约 <code>(10.39 − 9.510) / 10.39 = 8.47%</code>。v41 到 v42 又下降约 6.36%，这一次包含两项改动。原始性能日志中另一次最终运行记录为 <strong>8.897 ms</strong>，与表中 8.905 ms 属于不同轮次。</p>
+<p><strong>回到 L2</strong>　C550 的 25% 分片上，MACA 教学参考实现的三轮历史记录为 387.354、388.480、387.725 µs，均低于教学上限 544.65 µs。每轮先通过正确性检查，再取 5 组 GPU 计时均值的中位数。设备、矩阵规模和计算组织都变了，不能拿这三轮微秒数去除上表的毫秒数。</p>
+<p><strong>留给你的实验</strong>　固定同一批输入、线程分工和计时方式，只对比第二节的两种循环。先记下精度是否通过，再记录两版耗时。如果差别很小，下一步检查编译器生成的加载指令。平台每次检测可能重新生成输入，跨次成绩只适合观察趋势。</p>
+<h2>资料出处</h2>
+<ul>
+<li>《融合 MoE 算子的 TileLang 实现与优化》技术报告第 2、3、5.4 节，配套答辩 PPT 第 6–12、16、18 页。本文按课堂问题重新编排，A 至 D 是四个设计问题，实际版本顺序见上表。</li>
+<li>参赛源码 <code>submission.py</code> 中的 <code>_moe_forward_kernel</code>、<code>_choose_block_m</code> 与 <code>run_kernel</code>，以及 <code>04_perf_test.log</code>。参赛数据用于分析设计取舍。</li>
+<li>课堂提交接口、精度和计时规则以<a href="task09.html">第 09 题题面</a>为准。分步演示可从<a href="learning.html#reuse">第 09 课进阶</a>开始。</li>
+</ul></main></body></html>

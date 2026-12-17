@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>练习 09 · MACA 算子实操</title><link rel="stylesheet" href="style.css"></head>
+<body><header><nav class="offnav"><a href="index.html#09">← 返回正文</a></nav></header>
+<main class="reading"><h1>FP16 Fused MoE · 已路由专家前馈网络</h1>
+<h2>算子作用</h2>
+<p>混合专家模型（MoE）先决定每个词元交给哪些专家，再由专家处理分给自己的特征。本题从第二步开始。所有输入已由平台生成并放在 GPU 上，无需读取其他题目的结果。</p>
+<p>每位专家有三组权重。Gate 分支控制信息通过的程度，Up 分支提供特征。两者相乘后，Down 分支将结果映射回原来的宽度。最后乘上这条路由的权重，保留每条路由自己的结果。无需实现路由选择、重排或跨专家求和。</p>
+<h2>数学公式</h2>
+<p>取专家 e 的一条有效输入行 x。H 表示输入和输出宽度，D 表示专家中间层宽度。</p>
+<pre><code class="language-text">gate   = x × gate_w[e]ᵀ
+up     = x × up_w[e]ᵀ
+hidden = SiLU(gate) ⊙ up
+y      = (hidden × down_w[e]ᵀ) × routed_expert_weights[raw]
+
+SiLU(z) = z / (1 + exp(−z))
+</code></pre>
+<p>⊙ 表示逐元素乘法。输入、三组权重、路由权重和输出为 FP16。用 FP32 累加并计算中间结果，最后舍入到 FP16。填充行的全部输出必须为零。</p>
+<h2>输入与输出</h2>
+<p>设 E 为专家数，R 为真实路由总行数，P 为每位专家分别补齐到 128 行整数倍后的总行数。每位专家先存放真实行，再存放填充行。空专家不占空间。数组均为同一设备上的连续存储，矩阵按行排列。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>类型与形状</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>stacked_expert_tokens</code></td>
+<td>FP16 (P,H)</td>
+<td>已分组并补齐的特征</td>
+</tr>
+<tr>
+<td><code>gate_w</code>、<code>up_w</code></td>
+<td>各为 FP16 (E,D,H)</td>
+<td>两个输入投影</td>
+</tr>
+<tr>
+<td><code>down_w</code></td>
+<td>FP16 (E,H,D)</td>
+<td>输出投影</td>
+</tr>
+<tr>
+<td><code>routed_expert_weights</code></td>
+<td>FP16 (R,)</td>
+<td>每个真实路由行的权重，按未补齐的顺序存放</td>
+</tr>
+<tr>
+<td><code>group_sizes</code></td>
+<td>INT32 (E,)</td>
+<td>各专家的真实行数</td>
+</tr>
+<tr>
+<td><code>group_offsets</code></td>
+<td>INT32 (E,)</td>
+<td>各专家在未补齐序列中的起点</td>
+</tr>
+<tr>
+<td><code>group_padded_offsets</code></td>
+<td>INT32 (E,)</td>
+<td>各专家在补齐序列中的起点</td>
+</tr>
+<tr>
+<td><code>group_idx_for_bx</code></td>
+<td>INT32 (P/128,)</td>
+<td>每个 128 行块所属的专家</td>
+</tr>
+<tr>
+<td><code>out</code></td>
+<td>FP16 (P,H)</td>
+<td>唯一可写的输出，与特征使用同一行号</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>尺寸范围</strong>　教学评测采用 1 ≤ E ≤ 16，1 ≤ H、D ≤ 256，每位专家 0 到 384 条真实路由，至少有一条真实路由。P 为 128 的倍数。数值均为有限数，路由权重在 [0,1] 内。填充输入的值不可依赖。</p>
+<p>请保留以下 MACA C++ 内核入口。平台显式传入 <code>d_hidden = H</code> 和 <code>d_expert = D</code>。</p>
+<pre><code class="language-cpp">extern &quot;C&quot; __global__ void fused_moe_student(
+    const __half *stacked_expert_tokens, const __half *gate_w,
+    const __half *up_w, const __half *down_w, const __half *routed_expert_weights,
+    const int32_t *group_sizes, const int32_t *group_offsets,
+    const int32_t *group_padded_offsets, const int32_t *group_idx_for_bx,
+    __half *out, int d_hidden, int d_expert);
+</code></pre>
+<p><strong>平台启动配置</strong>　网格为 <code>(P/128, 128)</code>，每个线程块为 <code>(32, 8)</code>。一个线程块负责补齐后的一行。平台还为每个线程块预留 D 个 float 的动态共享内存，可用于存放中间特征。</p>
+<p>先由 <code>blockIdx.x</code> 查表确定专家 e，再用 <code>row = 128 × blockIdx.x + blockIdx.y</code> 得到补齐后的行号。组内相对行号为 <code>i = row − group_padded_offsets[e]</code>。若 i 已达到本专家的真实行数，写零并结束这一行，不得读路由权重。否则从 <code>group_offsets[e] + i</code> 读取路由权重，在 <code>row</code> 处读特征并写回输出。</p>
+<h2>示例</h2>
+<pre><code class="language-text">group_sizes          = [3, 2]
+group_offsets        = [0, 3]
+group_padded_offsets = [0, 128]
+group_idx_for_bx     = [0, 1]
+routed_expert_weights = [0.25, 0.5, 1, 0.5, 0.25]
+</code></pre>
+<p>专家 1 的第一条真实特征位于第 128 行，路由权重却位于下标 3。两位专家分别使用第 0–2 行和第 128–129 行。第 3–127 行、第 130–255 行的输出均为零。</p>
+<p>只看第 128 行，令 H = D = 1，输入为 2，专家 1 的 Gate、Up、Down 权重分别为 0.5、1、3。则 Gate 得到 1，Up 得到 2，最终输出为 <code>SiLU(1) × 2 × 3 × 0.5 ≈ 2.193</code>。</p>
+<h2>作答方式</h2>
+<p>首次作答时，在实例终端复制模板。</p>
+<pre><code class="language-bash">mkdir -p /data/exam
+cp -n /mnt/moark-models/MACA/task09.maca /data/exam/task09.maca
+</code></pre>
+<p><code>-n</code> 会保留已有作答。请在 <code>/data/exam/task09.maca</code> 中作答。<strong>请勿修改文件名或保存路径。</strong></p>
+<p>使用 <strong>MACA C++</strong> 补全 GPU 内核。保留模板中的入口、参数顺序和类型，直接写入 <code>out</code>。平台用 <code>mxcc</code> 编译、分配数据和启动内核。只提交本题的 <code>.maca</code> 文件，无需 Python 包装或自行启动。</p>
+<p><strong>通过条件</strong>　五个阶段均须通过。有效行逐项满足 <code>|实际值 − 参考值| ≤ 0.002 + 0.01 × |参考值|</code>，填充行严格为零。不得修改输入，不得越界读写。平台对比九份输入的内容，并检查输出缓冲区两端的保护区。</p>
+<p><strong>C550 25% 分片的耗时上限为 544.65 微秒。</strong> 大规模阶段正确后，用同一批输入复测。每组预热一次，再用 GPU 事件测量连续 20 次的平均耗时，取 5 组均值的中位数。编译、数据传输和 CPU 校验不计入。该门槛仅适用于上述教学范围。</p>
+<p>保存后，回到模力方舟认证页，点击<strong>开始检测</strong>。</p>
+<p><strong>算力使用提示</strong></p>
+<p>请使用平台指定的沐曦 C550 25% 分片评测环境和已安装 MACA SDK 的镜像。</p>
+<h2>学习衔接</h2>
+<p>先看《L2 学习指南》第 09 课，沿着第 128 行把两个下标算清楚。再回想第 08 题如何使用每位专家的权重，把一次矩阵乘法扩展为两个输入投影、一次门控和一个输出投影。</p>
+<p>想继续优化，可选读<a href="moe.html">第 09 课进阶讲义</a>。从一个点积的分工开始，再看参赛版如何减少重复读写。</p><a download href="templates/task09.maca">下载作答模板</a></main></body></html>

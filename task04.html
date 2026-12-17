@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>练习 04 · MACA 算子实操</title><link rel="stylesheet" href="style.css"></head>
+<body><header><nav class="offnav"><a href="index.html#04">← 返回正文</a></nav></header>
+<main class="reading"><h1>矩阵乘法（BF16 GEMM，A × Bᵀ）</h1>
+<h2>算子作用</h2>
+<p>神经网络的线性层会把输入特征投影到多个输出通道。假设有 M 个词元，每个词元有 K 个特征，线性层有 N 个输出通道。把一个词元的特征与一个输出通道的权重做点积，就得到输出矩阵中的一个数。</p>
+<h2>数学公式</h2>
+<pre><code class="language-text">C = A × Bᵀ
+C[i, j] = Σₚ A[i, p] × B[j, p]
+0 ≤ i &lt; M，0 ≤ j &lt; N，0 ≤ p &lt; K
+</code></pre>
+<h2>输入与输出</h2>
+<p>输入 A 的形状为 <code>(M, K)</code>，权重矩阵 B 的形状为 <code>(N, K)</code>。计算 <code>C = A × Bᵀ</code>，输出 C 的形状为 <code>(M, N)</code>。三个矩阵均为同一设备上按行连续存放的 <code>bfloat16</code> 矩阵，乘积用 <code>float32</code> 累加。</p>
+<p>平台负责分配显存并启动 GPU 内核。<code>__global__</code> 标明这是在 GPU 上执行的内核，<code>extern "C"</code> 让平台能按函数名找到它。请保留模板中的内核名、参数类型和顺序。</p>
+<pre><code class="language-cpp">extern &quot;C&quot; __global__ void gemm_student(
+    const BF16 *a, const BF16 *b, BF16 *c, int m, int n, int k);
+</code></pre>
+<p><strong>平台启动配置</strong>　每块 16 × 16 个线程，x 方向覆盖输出的 <code>n</code> 列，y 方向覆盖输出的 <code>m</code> 行。块数向上取整，读写前请排除越界线程。</p>
+<p>模板用 <code>BF16</code> 表示 <code>__maca_bfloat16</code>。<code>m</code> 和 <code>n</code> 分别是输出的行数和列数，<code>k</code> 是每次点积的长度。将结果写入检测程序分配的 <code>c</code>。请写完全部输出元素，不得修改输入或越界读写。</p>
+<p><strong>尺寸范围</strong>　1 ≤ M, N, K ≤ 1,024。三个维度独立变化，可能出现矩形矩阵或不完整的边缘分块。</p>
+<p>输入均为有限数，不考核空张量、NaN、Inf、非连续存储或其他精度。</p>
+<h2>示例</h2>
+<pre><code class="language-text">M = 2，N = 3，K = 4
+A = [[ 1, 2, 0, 1],
+     [-1, 1, 2, 0]]
+B = [[2,  1, 0, 0],
+     [1, -1, 0, 2],
+     [0,  1, 3, 0]]
+C = [[ 4,  1, 2],
+     [-1, -2, 7]]
+</code></pre>
+<p>计算 <code>C[0, 1]</code> 时，取 A 的第 0 行和 B 的第 1 行，得到 <code>1 × 1 + 2 × (−1) + 0 × 0 + 1 × 2 = 1</code>。</p>
+<h2>作答方式</h2>
+<p>首次作答时，在实例终端复制本题模板。已有答题文件时可跳过。</p>
+<pre><code class="language-bash">mkdir -p /data/exam
+cp -n /mnt/moark-models/MACA/task04.maca /data/exam/task04.maca
+</code></pre>
+<p><code>-n</code> 会保留已有文件。请在 <code>/data/exam/task04.maca</code> 中作答。<strong>请勿修改文件名或保存路径。</strong></p>
+<p>请使用 <strong>MACA C++</strong>，在 <code>gemm_student</code> 的 <code>TODO BEGIN</code> 与 <code>TODO END</code> 之间补全计算。只提交 GPU 内核，启动代码由平台提供。</p>
+<p><strong>参考思路</strong>　用二维网格覆盖输出矩阵，每个线程计算一个元素。沿 y 方向定位行 i，沿 x 方向定位列 j。检查行列边界后，直接读取 A 的第 i 行和 B 的第 j 行做点积。两行的长度都是 K，累加完再舍入为 BF16，写入行宽为 N 的输出矩阵。</p>
+<p>每次检测会重新生成输入，部分尺寸会在题面范围内变化。平台用 <code>mxcc</code> 生成设备模块，按上述配置启动内核。每个阶段都会运行 GPU 内核。检测程序逐项核对输出数值，确认输入内容没有被修改，并检查输出缓冲区两端的保护区是否完好。</p>
+<p>逐元素误差须满足 <code>|实际值 − 参考值| ≤ atol + rtol × |参考值|</code>，其中 <code>atol = 1e-4</code>，<code>rtol = 0.008</code>。五个阶段全部通过即合格，只考核正确性。</p>
+<p>保存后，回到模力方舟认证页，点击<strong>开始检测</strong>。</p>
+<p><strong>算力使用提示</strong></p>
+<p>请选择沐曦 GPU 和已安装 MACA SDK 的镜像。</p>
+<h2>学习衔接</h2>
+<p>《L2 学习指南》第 04 课　回看实战营第 2 课 §06，再看 TileOPs 的 GEMM 测试里 <code>trans_b=True</code> 的情形。先选一个输出位置，找出参与点积的两行，再考虑累加精度。</p><a download href="templates/task04.maca">下载作答模板</a></main></body></html>

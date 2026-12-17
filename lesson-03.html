@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>旋转位置编码 · MACA 算子实操</title><link rel="stylesheet" href="style.css"></head>
+<body><header><nav class="offnav"><a href="index.html#03">← 返回正文</a></nav></header>
+<main class="reading"><p class="tag">03　/　旋转位置编码</p><h1>为什么要成对读取数据</h1><p>把平面上的点 <code>(3, 4)</code> 逆时针旋转 90°，结果是 <code>(−4, 3)</code>。如果让两个线程分别计算新的横坐标和纵坐标，它们都得先拿到原来的两个数。换一个分工，让一个线程负责一对坐标，能省掉哪些重复的读取和计算？</p>
+<h3>二维旋转</h3>
+<p>模型先把文本切成一个个处理单位，称为<strong>词元（Token）</strong>。在注意力机制中，每个词元都有用于发起查询的向量 Q（Query）和供查询匹配的向量 K（Key）。一个词元的 Q 与另一个词元的 K 做点积，即把对应分量相乘再求和，得到两者的匹配分数。旋转位置编码（Rotary Position Embedding，RoPE）让这个分数也能反映两个词元的相对位置。</p>
+<p>RoPE 把向量中的两个分量看作平面坐标 (a, b)，按所在位置对应的角度 θ 旋转，得到两个新分量。</p>
+<p><strong>u = a cos θ − b sin θ</strong></p>
+<p><strong>v = a sin θ + b cos θ</strong></p>
+<p>同一对分量在不同位置使用相同的角度增量。假设每个位置增加 10°，位置 2 和 5 的旋转角相差 30°，位置 3 和 6 也相差 30°。两个向量同时旋转相同角度不会改变它们的点积，因此 Q 与 K 的点积可以体现相对位置。</p>
+<figure data-lesson="03" id="fig-03"></figure>
+
+<h3>按元素对分配线程</h3>
+<p>这里采用相邻配对的布局，特征维度 D 为偶数。向量 [2, 3, 4, 5] 分成 (2, 3) 和 (4, 5)。若两对的旋转角分别为 90° 和 0°，输出就是 [−3, 2, 4, 5]。</p>
+<p>先沿用向量加法的分工，每个线程写一个数。线程 0 算 u，线程 1 算 v。把公式中的输入列出来，会发现这两个线程分别读了一遍 a、b、cos θ 和 sin θ。即使缓存接住了第二次请求，两个线程仍各自准备了相同的操作数。</p>
+<p>现在让一个线程负责整对分量。四个输入读进寄存器后，各参与两次运算。按源码中的 FP32 读写计算，每对从 8 次读、2 次写变成 4 次读、2 次写，合计从 40 字节降到 24 字节。这个差值描述线程请求的数据量，实际显存流量还受缓存和合并访存影响。</p>
+<pre><code class="language-cpp">int i = blockIdx.x * blockDim.x + threadIdx.x;
+if (i &gt;= rows * (dim / 2)) return;
+
+float a = x[2 * i], b = x[2 * i + 1];
+float c = cosine[i], s = sine[i];
+out[2 * i]     = a * c - b * s;
+out[2 * i + 1] = a * s + b * c;
+</code></pre>
+<h3>一对分量能否一次读完</h3>
+<p>上一步已经消除了两个线程之间的重复读取。现在看同一线程内的 <code>x[2*i]</code> 和 <code>x[2*i+1]</code>。它们紧挨着，可以沿用向量加法的做法，把读写宽度改成 8 字节。保留前面的边界判断和 c、s 的读取，只替换计算部分。</p>
+<pre><code class="language-cpp">float2 ab =
+    reinterpret_cast&lt;const float2*&gt;(x)[i];
+float u = fmaf(-ab.y, s, ab.x * c);
+float v = fmaf( ab.x, s, ab.y * c);
+reinterpret_cast&lt;float2*&gt;(out)[i] =
+    make_float2(u, v);
+</code></pre>
+<p><code>float2</code> 负责把一对分量一起搬进、搬出寄存器，要求输入和输出起点满足 8 字节对齐。这里每对仍然请求 24 字节。与上一步相比，可能节省的是发出读写指令的次数。</p>
+<p><code>fmaf(a, b, c)</code> 表示<strong>融合乘加（FMA）</strong>。硬件计算 a × b + c，乘积与加数合并后才舍入一次。以 u 为例，先算出 a × cos θ，再用一次乘加把 −b × sin θ 加进去。前一个乘积仍有自己的舍入。编译器也可能已经把原公式合成乘加指令，显式写出它能准确说明运算顺序。</p>
+<p>向量化关注<strong>一个线程一次读写多少数据</strong>，合并访存关注<strong>一组线程访问的地址能否合并</strong>。这里相邻线程分别读取第 0、1 个元素和第 2、3 个元素，两种方式可以同时使用。若采用前半段与后半段配对的布局，同一对的两个分量相隔 D / 2 个位置，读取方式也要随之改变。</p>
+<figure data-lesson="pair" id="fig-pair"></figure>
+
+<h3>旋转为什么能表示相对位置</h3>
+<p>回到开头的 <code>(3, 4)</code>。注意力计算用查询向量 Q 与键向量 K 的点积衡量两者的匹配程度。点积就是让相同位置的分量相乘，再把乘积相加。为看清位置的作用，先令 Q 和 K 都等于这对坐标。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th style="text-align: right;">Q 的旋转角</th>
+<th style="text-align: right;">K 的旋转角</th>
+<th>旋转后的点积</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">0°</td>
+<td style="text-align: right;">0°</td>
+<td>3 × 3 + 4 × 4 = 25</td>
+</tr>
+<tr>
+<td style="text-align: right;">0°</td>
+<td style="text-align: right;">90°</td>
+<td>3 × (−4) + 4 × 3 = 0</td>
+</tr>
+<tr>
+<td style="text-align: right;">90°</td>
+<td style="text-align: right;">180°</td>
+<td>(−4) × (−3) + 3 × (−4) = 0</td>
+</tr>
+</tbody>
+</table></div>
+<p>后两行里，Q 和 K 的方向都变了，两者的角度差却始终是 90°。把两个向量一起转过相同角度不会改变点积。所以计算时，可以想象先把 Q 转回原来的方向，K 就只剩下两者的角度差。当同一对分量的旋转角随位置等比例增加时，这个差就由两个位置的距离决定。</p>
+<p>这也解释了内核为什么必须先取齐一对旧值。若先将 3 覆盖为 −4，再用它计算纵坐标，得到的会是 <code>(−4, −4)</code>，连向量的长度都变了。</p><script defer src="trace.js"></script></main></body></html>

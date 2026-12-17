@@ -1,0 +1,11 @@
+#include <mc_runtime.h>
+#include <cmath>
+
+extern "C" __global__ void expert_student(const float *a, const float *b, const int *offsets, float *out, int rows, int n, int k, int experts) {
+    // TODO BEGIN
+    // 每块 16 × 16 个线程，负责一个最多 32 × 32 的输出块。
+    // blockIdx.x 选择列块。沿 blockIdx.y 依次排列每位专家的行块。
+    // 由 offsets 算出各段长度，对每段单独向上取整。多余的块整块退出。
+    // 最后一个行块只写本专家的有效行。注意 k 的尾部以及空专家。
+    // TODO END
+}

@@ -1,0 +1,15 @@
+#include <mc_runtime.h>
+
+extern "C" __global__ void compute(const float *x, const float *cosine, const float *sine, float *out, int rows, int dim) {
+    // 平台启动  每块 256 个线程，沿 x 方向覆盖 rows × dim 个输出。
+    // TODO BEGIN
+    // 先算全局线程编号 i，再选择一种分工。读写前先检查对应的边界。
+    // 按元素  i >= rows * dim 时返回。找到配对通道，只写 out[i]。
+    // 按通道对  i >= rows * (dim / 2) 时返回。写 out[2*i] 和 out[2*i+1]。
+    // 配对  每行 dim 为偶数。第 0、1 列配对，第 2、3 列配对，依此类推。
+    // 查表  每对共用一组 cosine 和 sine。每行角度表只有 dim / 2 项。
+    // 计算  一对输入 (a,b) 旋转后为 (a·cos − b·sin, a·sin + b·cos)。
+    // 自查  dim=8 时，第二行的第一对应该用角度表的第几个位置？下标从 0 开始。
+
+    // TODO END
+}

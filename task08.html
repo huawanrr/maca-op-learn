@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>练习 08 · MACA 算子实操</title><link rel="stylesheet" href="style.css"></head>
+<body><header><nav class="offnav"><a href="index.html#08">← 返回正文</a></nav></header>
+<main class="reading"><h1>MoE 专家计算 · 无填充分组 GEMM</h1>
+<h2>算子作用</h2>
+<p>路由结束后，每位专家收到的词元数量可能不同。平台已把分给同一专家的特征行放在一起，各组紧密相接。请为每一组选择对应的权重矩阵，完成矩阵乘法。若一个词元分给两位专家，它在输入中会出现两次。</p>
+<h2>数学公式</h2>
+<pre><code class="language-text">offsets[e] ≤ i &lt; offsets[e+1]
+Out[i,j] = Σₚ A[i,p] × B[e,j,p]
+0 ≤ e &lt; E，0 ≤ j &lt; N，0 ≤ p &lt; K
+</code></pre>
+<p>每位专家计算自己那段 <code>A × B[e]ᵀ</code>。相邻偏移量相等表示这位专家没有收到任何行。保持输入行的分组顺序，权重合并和还原词元顺序由后续步骤处理。</p>
+<h2>输入与输出</h2>
+<p>A 的形状为 <code>(R,K)</code>，B 为 <code>(E,N,K)</code>，输出 Out 为 <code>(R,N)</code>。三者均为按行连续存放的 FP32 数据，输入元素在 [−1, 1] 内。整型数组 <code>offsets</code> 有 E+1 个 int32 元素，单调不减，首项为 0，末项为 R。所有数据均在同一设备上。</p>
+<pre><code class="language-cpp">extern &quot;C&quot; __global__ void expert_student(
+    const float *a, const float *b, const int *offsets, float *out,
+    int rows, int n, int k, int experts);
+</code></pre>
+<p><strong>尺寸范围</strong>　总行数 1 ≤ R ≤ 4,096，1 ≤ N, K ≤ 256，专家数 1 ≤ E ≤ 32。参数依次为 R、N、K、E。这里的 K 表示特征维度，与第 07 题的入选人数独立。</p>
+<p><strong>平台启动配置</strong>　线程块为 <code>(16,16)</code>。按 32 行 × 32 列划分输出块。网格 x 方向有 <code>ceil(N/32)</code> 块，y 方向有 <code>ceil(R/32) + E − 1</code> 块，足以容纳每位专家分别向上取整后的行块。</p>
+<p>沿 y 方向按专家编号从小到大依次排列行块。专家 e 占 <code>ceil((offsets[e+1] − offsets[e])/32)</code> 个行块，空专家占 0 块。多余的块可以整块退出。尾块写回时检查本组终点和实际列数，不能覆盖下一组。每个线程可以负责多个输出，使用共享内存时要让整个线程块都参与同步。</p>
+<h2>示例</h2>
+<pre><code class="language-text">offsets = [0, 1, 2, 4, 4]
+A       = [[2,1], [1,2], [1,2], [2,1]]
+B       = [[[1,0]], [[0,1]], [[1,1]], [[−1,0]]]
+Out     = [[2], [2], [3], [3]]
+</code></pre>
+<p>沿用第 07 题的两次选择。专家 0 收到词元 1，专家 1 收到词元 0，专家 2 收到两个词元，专家 3 为空。专家 2 用自己的权重 [1,1] 分别处理 A 的第 2、3 行。平台会独立生成分组输入，作答时无需读取第 07 题的输出。</p>
+<h2>作答方式</h2>
+<p>首次作答时，在实例终端复制本题模板。已有答题文件时可跳过。</p>
+<pre><code class="language-bash">mkdir -p /data/exam
+cp -n /mnt/moark-models/MACA/task08.maca /data/exam/task08.maca
+</code></pre>
+<p><code>-n</code> 会保留已有文件。请在 <code>/data/exam/task08.maca</code> 中作答。<strong>请勿修改文件名或保存路径。</strong></p>
+<p>请使用 <strong>MACA C++</strong>，保留模板入口和参数顺序，在 <code>expert_student</code> 的 TODO 区域补全 GPU 内核。平台用 <code>mxcc</code> 编译，负责分配显存和启动内核。请写完全部输出，不得修改输入或越界读写。检测程序逐项检查输出，确认原始输入未被改写。同时检查输出缓冲区两端的保护区。</p>
+<p><strong>通过条件</strong>　五个阶段均须正确。Out 的逐元素误差满足 <code>|实际值 − 参考值| ≤ 5e-5 + 2e-5 × |参考值|</code>。每次检测重新生成输入，部分尺寸会在题面范围内变化。</p>
+<p><strong>C550 25% 分片的耗时上限为 181.80 微秒。</strong> 大规模阶段正确后，平台用同一组输入复测。每组先预热一次，再用 GPU 事件测量连续 20 次内核执行的平均耗时，取 5 组均值的中位数。结果须 ≤ 181.80 微秒，编译、数据传输和 CPU 校验均不计入。若提示 <code>performance</code>，对照实测值和上限，可以检查同一块内的多个点积能否复用已读取的特征和权重。</p>
+<p>保存后，回到模力方舟认证页，点击<strong>开始检测</strong>。</p>
+<p><strong>算力使用提示</strong></p>
+<p>请使用平台指定的沐曦 C550 25% 分片评测环境和已安装 MACA SDK 的镜像。</p>
+<h2>学习衔接</h2>
+<p>《L2 学习指南》第 08 课　先看学习指南的重排演示，再回顾实战营第 2 课 §04、§06。对照 TileOPs 的 <code>MoeGroupedGemmNopadFwdOp</code>，把第 04 题的点积扩展到不同专家分别使用自己的权重。</p><a download href="templates/task08.maca">下载作答模板</a></main></body></html>

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>练习 07 · MACA 算子实操</title><link rel="stylesheet" href="style.css"></head>
+<body><header><nav class="offnav"><a href="index.html#07">← 返回正文</a></nav></header>
+<main class="reading"><h1>MoE 路由 · Top-K 专家选择与权重归一化</h1>
+<h2>算子作用</h2>
+<p>混合专家模型（MoE）让不同的小网络处理不同的词元。路由器为每个词元给出一行分数。本题选出得分最高的 K 位专家，并算出将来合并它们的输出时各占多少权重。</p>
+<h2>数学公式</h2>
+<p>在第 t 行中按原始分数从高到低选出 K 个不同的专家。分数完全相同时，编号小的优先。编号从 0 开始，按入选顺序写入 ids。</p>
+<pre><code class="language-text">z[j] = logits[t, ids[t,j]]
+m = max(z)
+weights[t,j] = exp(z[j] − m) / Σₚ exp(z[p] − m)
+0 ≤ t &lt; T，0 ≤ j, p &lt; K
+</code></pre>
+<p>分母只包含入选的 K 个分数。这等价于对整行做 Softmax、选出前 K 项，再对入选项重新归一化。按原始分数比较可避免极小概率下溢造成的误选。</p>
+<h2>输入与输出</h2>
+<p>输入 <code>logits[T,E]</code> 为有限的 FP32 分数，范围 [−100, 102]。两个输出均为 <code>(T,K)</code>，<code>weights</code> 是 FP32 权重，<code>ids</code> 是 int32 专家编号。所有矩阵在同一设备上按行连续存放，同一位置的编号与权重必须对应。</p>
+<pre><code class="language-cpp">extern &quot;C&quot; __global__ void route_student(
+    const float *logits, float *weights, int *ids,
+    int tokens, int experts, int top_k);
+</code></pre>
+<p><strong>尺寸范围</strong>　词元数 1 ≤ T ≤ 8,192，专家数 1 ≤ E ≤ 256，1 ≤ K ≤ min(8, E)。三个参数依次为 T、E、K。</p>
+<p><strong>平台启动配置</strong>　一个线程块负责一个词元，每块 256 个线程。不同线程可以各自持有候选分数和编号。合并候选时保留两者，每选出一个专家就把它排除。没有对应专家的线程也须参与块内同步。</p>
+<h2>示例</h2>
+<pre><code class="language-text">K = 2
+logits  = [[1, 3, 2, 0], [4, 0, 4, 1]]
+ids     = [[1, 2], [0, 2]]
+weights ≈ [[0.731059, 0.268941], [0.5, 0.5]]
+</code></pre>
+<p>第一个词元选中专家 1 和 2。两个分数减去 3 后是 0 和 −1。第二个词元有两位专家同分，编号 0 排在 2 前面。</p>
+<h2>作答方式</h2>
+<p>首次作答时，在实例终端复制本题模板。已有答题文件时可跳过。</p>
+<pre><code class="language-bash">mkdir -p /data/exam
+cp -n /mnt/moark-models/MACA/task07.maca /data/exam/task07.maca
+</code></pre>
+<p><code>-n</code> 会保留已有文件。请在 <code>/data/exam/task07.maca</code> 中作答。<strong>请勿修改文件名或保存路径。</strong></p>
+<p>请使用 <strong>MACA C++</strong>，保留模板入口和参数顺序，在 <code>route_student</code> 的 TODO 区域补全 GPU 内核。平台用 <code>mxcc</code> 编译，负责分配显存和启动内核。请写完全部输出，不得修改输入或越界读写。检测程序逐项检查输出，确认原始输入未被改写。两个输出共用一段缓冲区，只检查整段缓冲区两端的保护区。</p>
+<p><strong>通过条件</strong>　五个阶段均须正确。专家编号及顺序必须完全一致。权重的逐元素误差满足 <code>|实际值 − 参考值| ≤ 1e-6 + 2e-5 × |参考值|</code>。每次检测重新生成输入，部分尺寸会在题面范围内变化。</p>
+<p><strong>C550 25% 分片的耗时上限为 380.23 微秒。</strong> 大规模阶段正确后，平台用同一组输入复测。每组先预热一次，再用 GPU 事件测量连续 20 次内核执行的平均耗时，取 5 组均值的中位数。结果须 ≤ 380.23 微秒，编译、数据传输和 CPU 校验均不计入。若提示 <code>performance</code>，对照实测值和上限，可以先检查是否只有一个线程在反复扫描全行。</p>
+<p>保存后，回到模力方舟认证页，点击<strong>开始检测</strong>。</p>
+<p><strong>算力使用提示</strong></p>
+<p>请使用平台指定的沐曦 C550 25% 分片评测环境和已安装 MACA SDK 的镜像。</p>
+<h2>学习衔接</h2>
+<p>《L2 学习指南》第 07 课　复习实战营第 2 课 §02、§04 的归约和共享内存。对照 TileOPs 的 <code>FusedTopKOp</code>，尝试在比较分数时保留专家编号，再用第 06 题的方法计算入选专家的权重。</p><a download href="templates/task07.maca">下载作答模板</a></main></body></html>

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>融合专家计算 · MACA 算子实操</title><link rel="stylesheet" href="style.css"></head>
+<body><header><nav class="offnav"><a href="index.html#09">← 返回正文</a></nav></header>
+<main class="reading"><p class="tag">09　/　融合专家计算</p><h1>哪些结果可以不写回显存</h1><p>上一章把专家的工作简化成了一次点积。现在跟着词元 1 的输入 <code>[2, 1]</code> 走进专家 2，看看它怎样算出第一个输出值。</p>
+<h3>同一行输入，为什么先算两次点积</h3>
+<p>专家先用两组不同的权重，各算一次点积。第一次算出一个特征值 <code>u</code>，第二次算出一个数 <code>g</code>，用来调节这份特征对输出的影响。这一步叫作<strong>门控</strong>。例如，特征值为 2，门控给它的乘数为 0，传给下一步的值就是 0。</p>
+<p>先假设专家中间只保留一个特征。我们把每一步用到的权重写在算式旁边。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>代入输入 <code>[2, 1]</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>上投影 up</td>
+<td>用 <code>[1, 0]</code> 算出特征值<br><code>u = 2 × 1 + 1 × 0 = 2</code></td>
+</tr>
+<tr>
+<td>门控投影 gate</td>
+<td>用 <code>[0.5, 0]</code> 算出控制信号<br><code>g = 2 × 0.5 + 1 × 0 = 1</code></td>
+</tr>
+<tr>
+<td>门控</td>
+<td>用 <code>SiLU(g)</code> 调节特征值<br><code>0.731 × 2 ≈ 1.462</code></td>
+</tr>
+<tr>
+<td>下投影 down</td>
+<td>第一个输出位置的权重取 3<br><code>1.462 × 3 ≈ 4.386</code></td>
+</tr>
+<tr>
+<td>乘路由权重</td>
+<td>词元 1 给专家 2 的权重是 0.5<br><code>4.386 × 0.5 ≈ 2.193</code></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>SiLU</strong> 是一个把输入 <code>g</code> 变成 <code>g / (1 + exp(−g))</code> 的函数。代入 <code>g = 1</code>，就得到表里的 0.731。如果 <code>g = 0</code>，这份特征的贡献就会变成 0。这个乘数也可能大于 1，甚至为负。</p>
+<p>这里的 0.731 恰好和第 07 章的一个数字相同，但来源不同。<strong>路由器</strong>在专家外面，给词元选专家。<strong>门控</strong>在专家里面，逐个调节中间特征。对词元 1 来说，真正的路由权重是最后一步用的 0.5。</p>
+<p>实际计算时，上投影和门控投影会各算出一整排数。把同一位置的两个数配对，得到一整排中间特征。下投影再对这一排做加权求和，算出每个输出位置的值。上面算出的 2.193 只代表专家 2 对词元 1 第一个输出位置的贡献，另一位专家的结果还要在后续合并。</p>
+<h3>同一个词元，为什么输入下标是 257，权重下标却是 3</h3>
+<p>上一章的四行紧挨着放，行号从 0 开始。现在假设内核每次按 128 行给专家分配空间。专家 0 只有一行，也要给它留满 128 行，下一位专家从行号 128 开始。多留出来的空位叫作<strong>填充行（padding）</strong>。这样每个 128 行的块都只用一位专家的参数。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>专家</th>
+<th>有效行数</th>
+<th>输入和输出放在哪几行</th>
+<th>路由权重存在第几项</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>1</td>
+<td>0</td>
+<td>0</td>
+</tr>
+<tr>
+<td>1</td>
+<td>1</td>
+<td>128</td>
+<td>1</td>
+</tr>
+<tr>
+<td>2</td>
+<td>2</td>
+<td>256、257</td>
+<td>2、3</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>输入和输出留了空位，路由权重仍然紧挨着存放。</strong> 词元 1 是专家 2 收到的第二行。它在组内排第二，所以从两张表各自的起点往后数一行。输入下标是 <code>256 + 1 = 257</code>，路由权重下标是 <code>2 + 1 = 3</code>。</p>
+<p>下面让一个线程块处理一行。网格的 x 坐标选择一个 128 行的分组块，y 坐标选择该块中的一行。</p>
+<pre><code class="language-cpp">int row = blockIdx.x * 128 + blockIdx.y;
+int e = group_idx_for_bx[blockIdx.x];
+int local = row - group_padded_offsets[e];
+</code></pre>
+<p>把刚才的数字代回代码。<code>blockIdx.x = 2</code>，<code>blockIdx.y = 1</code>，所以 <code>row = 257</code>。查表 <code>group_idx_for_bx[2]</code> 得到专家编号 2。再从行号里减去专家 2 的起始行号 <code>group_padded_offsets[2]</code>，就得到组内下标 <code>local = 257 − 256 = 1</code>。</p>
+<p>权重表里，专家 2 从 <code>group_offsets[2] = 2</code> 开始。加上同一个 <code>local</code> 就能读到下标 3 处的权重 0.5。如果 <code>local</code> 已经达到或超过该组的有效行数，说明这一行是填充行，线程块把输出行清零就可以返回。</p>
+<figure data-lesson="09" id="fig-09"></figure>
+
+<h3>两次点积能共用哪一次读取</h3>
+<p>回到 <code>[2, 1]</code>。算 <code>u</code> 要读这一行，算 <code>g</code> 又要读同一行。如果分开写成两个内核，各自都要读输入、写出点积结果。下一步做门控，还得把这两个结果读回来。</p>
+<p>可以让一个线程同时保留两个累加值。读到第一个数 2，就分别乘上两组权重中的第一个数。读到第二个数 1，再分别累加。最后两个点积都算完，直接在寄存器里算出 <code>SiLU(g) × u</code>。</p>
+<pre><code class="language-cpp">float g = 0.0f, u = 0.0f;
+for (int k = 0; k &lt; width; ++k) {
+    float x = input[k];
+    g += x * gate[k];
+    u += x * up[k];
+}
+float h = (g / (1.0f + expf(-g))) * u;
+</code></pre>
+<p>这段代码只展示一个中间特征的计算。把原先分开的操作放在同一个内核里，让它们直接传递中间值，叫作<strong>算子融合</strong>。这里省下的是两份点积结果写入显存、再从显存读回的过程。两次点积本身仍然要算。</p>
+<p>如果一个线程块负责整行，块里的线程可以把各自算出的 <code>h</code> 写入共享内存，等大家写完，再一起做下投影。输入和权重可以用 FP16 存放，这里的两个累加值用 FP32，减少长点积中反复舍入带来的误差。</p>
+<p>FP16 和矩阵乘法一节用的 BF16 都占 2 字节。FP16 用 5 位表示指数，10 位存放小数部分，BF16 对应的是 8 位和 7 位。因此在 1 附近，FP16 能区分更接近的两个数，但能表示的最大有限值只有 65,504。选择写回格式时，既要考虑精度，也要留意结果会不会超出范围。</p>
+<p>如果多个线程块分担同一行的输出通道，它们无法直接读取彼此的块内共享内存。此时可以把 h 写到显存，交给第二个内核完成下投影。决定融合范围时，既要看省下了多少次读写，也要看中间结果能否被所有需要它的线程复用。</p>
+<h3>算一笔中间结果的读写量</h3>
+<p>取一个词元，设中间向量有 2,048 个元素。假定分开执行时，门控和上投影各自保存 FP32 结果。两个向量共占 <code>2 × 2,048 × 4 = 16,384</code> 字节。先写出再读回，就产生了 32 KiB 的全局内存读写。若两条点积在同一组线程中完成，激活可以直接取走两个结果。这 32 KiB 就省下了。输入、三组权重和最终输出的读写仍然存在。</p>
+<figure data-lesson="fusion" id="fig-fusion"></figure>
+
+<h3 id="reuse">两个点积怎样交给同一组线程</h3>
+<p>假设输入宽度为 4,096。让 32 个线程合作算一个中间通道，组内编号为 <code>lane</code> 的线程依次处理 <code>lane、lane+32、lane+64</code> 等位置，共 128 项。每次读取一个输入值，分别乘以门控和上投影的权重。循环结束时，每个线程都有两个局部和。</p>
+<pre><code class="language-cpp">for (int p = lane; p &lt; 4096; p += 32) {
+    float v = __half2float(x[p]);
+    g = fmaf(v, __half2float(gate[p]), g);
+    u = fmaf(v, __half2float(up[p]), u);
+}
+</code></pre>
+<p>这里的 <code>gate</code> 和 <code>up</code> 已指向当前专家、当前通道的权重行，<code>g</code> 和 <code>u</code> 初始为零。<code>__half2float</code> 把读入的半精度值转成单精度。两次乘加共用寄存器里的 <code>v</code>，各自保留 FP32 累加结果。</p>
+<h3>下投影时，怎样把各线程的部分和加起来</h3>
+<p>这次只需要一个线程写出当前通道的结果。<code>__shfl_down_sync</code> 让编号较小的线程从编号较大的伙伴那里取值。第一次，线程 0 从线程 16 取回两个局部和。第二次，它从线程 8 取回的数已经合并了线程 8 和 24 的贡献。</p>
+<pre><code class="language-cpp">for (int step = 16; step &gt; 0; step /= 2) {
+    g += __shfl_down_sync(mask, g, step, 32);
+    u += __shfl_down_sync(mask, u, step, 32);
+}
+if (lane == 0)
+    hidden[j] = (g / (1.f + expf(-g))) * u;
+</code></pre>
+<p><code>mask</code> 覆盖参加交换的完整线程组，32 指定组宽。经过 16、8、4、2、1 五轮，组内线程 0 拿到两个完整点积，才能应用 SiLU。为什么不能让每个线程先算激活再相加？设两份门控局部和分别为 1 和 −1，合起来是 0，SiLU 的结果也是 0。分别激活再相加却约为 0.462。提前做这一步会改变模型计算的函数。</p>
+<p>各组写完自己负责的所有通道后，整个线程块执行一次 <code>__syncthreads()</code>。此时下投影才可以读取完整的 <code>hidden</code>。若中间向量以 FP32 放在共享内存中，2,048 项占 8 KiB，8,192 项就占 32 KiB。每块占用的空间增加，可能让同一计算单元同时容纳的块数减少。这也是决定是否把下投影一起融合时要核算的代价。</p>
+<h3>同一份中间结果会被谁再用一次</h3>
+<p>设下投影要输出 2048 列，每个线程块负责 128 列。对同一个词元，有 16 个块要取同一行隐藏向量。每个块都需要这行向量的<strong>全部分量</strong>，因为每个输出列都要和它做一次完整的点积。</p>
+<p>若把前两次投影也搬进这 16 个块，各块的共享内存彼此独立。第一个块算好的隐藏向量，第二个块无法从自己的共享内存里读到。照这个分工直接融合，就会把同一行门控投影和上投影各算 16 次。</p>
+<p>如果让一个线程块算完整行，中间特征只算一次，还可以留在共享内存里。代价是这一行的 16 份输出工作只能由这一个块完成。</p>
+<p>另一种办法是先用一个内核算出中间特征，写一次显存。再启动第二个内核，让 16 个块分别读取这份结果，各算一部分输出。这样多了一次中间结果的存取，却省下了另外 15 次重复计算，也让更多线程块能同时工作。</p>
+<p>所以，决定把哪些步骤放在一起时，可以先问一句，<strong>这个中间结果接下来要给谁用？</strong> 算 <code>SiLU(g) × u</code> 时，两个点积结果就在同一个线程手里。到了下投影，同一排中间特征却可能有 16 个块要用。这就是同一个专家里，两处计算适合采用不同分工的原因。</p><script defer src="trace.js"></script></main></body></html>
