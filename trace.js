@@ -119,9 +119,44 @@
         return letter(pick)+' 在 ['+r+', '+c+']。'+(col?'向下走一格跨 1 个元素，向右跨 2 个。':'向下走一格跨 4 个元素，向右跨 1 个。')+'从 0 开始数，偏移量为 '+r+' × '+(col?1:4)+' + '+c+' × '+(col?2:1)+' = '+at(pick)+'。'
       })
     }
+    if(id==='broadcast'){
+      let selected=6
+      choose('系数分配',['每列一个','每行一个','共用一个'])
+      init('张量广播 · 选择输出格，查看共用的系数',229,mode=>{
+        const weights=[[1,2,3,4],[2,4],[3]][mode]
+        const key=i=>[i%4,i>>2,0][mode]
+        const k=key(selected), w=weights[k]
+        const name=j=>['w['+j+']','w['+j+', 0]','k'][mode]
+        const shape=['(4,)','(2, 1)','标量'][mode]
+        const x=j=>230+(j-(weights.length-1)/2)*112
+        seq(4).forEach(j=>{
+          const visible=j<weights.length
+          cell(visible?x(j):230,22,106,visible?name(j)+' = '+weights[j]:'',
+            !visible?'transparent':j===k?rust:sand,j===k?'white':ink)
+        })
+        label(230,62,'系数形状 '+shape+'　·　输出 Y (2, 4)',grey)
+        seq(8).forEach(i=>{
+          const r=i>>2,c=i%4,u=62+112*c,v=115+74*r
+          const a=i+1,b=weights[key(i)],on=i===selected,shared=key(i)===k
+          box(u,v,106,68,on?ink:shared?sand:'#edf2f1')
+          label(u,v-13,a+' × '+b,on?'white':shared?rust:grey)
+          label(u,v+13,'= '+a*b,on?'white':ink)
+          const pick=box(u,v,106,68,'transparent')
+          pick.setAttribute('tabindex',0)
+          pick.setAttribute('role','button')
+          pick.setAttribute('aria-pressed',on)
+          pick.setAttribute('aria-label','Y 第 '+r+' 行第 '+c+' 列，'+a+' 乘 '+b+' 等于 '+a*b)
+          pick.onclick=()=>{selected=i;update()}
+          pick.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick.onclick()}}
+        })
+        const pos='['+(selected>>2)+', '+selected%4+']'
+        const reuse=['第 '+k+' 列的两个位置','第 '+k+' 行的四个位置','全部八个位置'][mode]
+        return 'Y'+pos+' = X'+pos+' × '+name(k)+' = '+(selected+1)*w+'。'+reuse+'共用系数 '+w+'。'
+      })
+    }
     if(id==='vector'){
       choose('每条指令',['1 个数','4 个数'])
-      range('元素总数 N',256,259,257)
+      range('元素总数 N',512,515,515)
       init('向量化宽度与读写指令数',192,(wide,n)=>{
         const tail=n%4
         ;['读 A','读 B','写 C'].forEach((s,i)=>{
@@ -132,9 +167,9 @@
           label(450,y,wide?'1 条':'4 条',teal,'end')
         })
         label(6,163,'末尾',grey,'start')
-        seq(3).forEach(i=>cell(97+65*i,163,58,i<tail?256+i:'—',i<tail?sand:'#eef1ef',rust))
+        seq(3).forEach(i=>cell(97+65*i,163,58,i<tail?n-tail+i:'—',i<tail?sand:'#eef1ef',rust))
         label(450,163,tail?'另处理 '+tail+' 个数':'整除，无尾项',rust,'end')
-        return '上图只数前四个位置。假设地址对齐，且编译器生成相应宽度的指令，共 '+(wide?3:12)+' 条，传送量仍是 3 × 4 × 4 = 48 B。全行有 64 组，剩余 '+tail+' 项逐个处理。'
+        return '上图只统计前四项。假设地址对齐且编译器生成相应宽度的指令，共 '+(wide?3:12)+' 条，传送量仍是 3 × 4 × 4 = 48 B。'+(wide?'全向量可分为 '+Math.floor(n/4)+' 个完整组'+(tail?'，线程 '+Math.floor(n/4)+' 逐个处理余下的 '+tail+' 项。':'。'):'标量读写逐项进行，末尾无需单独处理。')
       })
     }
     if(id==='transpose'){
@@ -299,23 +334,24 @@
       })
     }
     if(id==='02'){
-      choose('每行末尾补几个数',['0','1','2','3'])
-      init('共享内存的列间距与 Bank 冲突',231,pad=>{
-        const pitch=4+pad, counts=[0,0,0,0]
-        label(7,15,'四个线程读取的字地址',grey,'start')
+      choose('读取方式',['原布局','补 1 列','补 2 列','补 3 列','同址'])
+      init('共享内存 · 不同地址的冲突与同址广播',231,pad=>{
+        const same=pad===4,pitch=same?0:4+pad, counts=[0,0,0,0]
+        label(7,15,'四个线程读取的字偏移量',grey,'start')
         seq(4).forEach(i=>{
           const a=i*pitch,b=a%4,x=59+i*114,u=59+b*114
-          line(x,64,u,139,b===0?rust:teal,2.5,true)
-          cell(x,48,88,a,b===0?sand:pale)
-          counts[b]++
+          line(x,64,u,139,!same&&b===0?rust:teal,2.5,true)
+          cell(x,48,88,a,!same&&b===0?sand:pale)
+          if(!same||i===0) counts[b]++
         })
         counts.forEach((n,i)=>{
           const x=59+i*114
           cell(x,155,96,'Bank '+i,n>1?rust:n?teal:'#edf0ea',n?'white':grey)
-          label(x,200,n+' 个请求',n>1?rust:grey)
+          label(x,200,n+' 个字',n>1?rust:grey)
         })
         const m=Math.max(...counts)
-        return '地址除以 4 取余数，就得到 Bank 编号。每行占 '+pitch+' 个字，'+(m===1?'请求刚好分开，一轮读完。':'最忙的 Bank 要读 '+m+' 个不同地址。假设每个 Bank 每轮读一个字，至少要 '+m+' 轮。')
+        if(same) return '四个线程都读偏移量 0。在支持同址广播的硬件上，Bank 0 只需取一个字，一轮就能分发给四个线程。'
+        return '字偏移量除以 4 取余数，就得到 Bank 编号。每行占 '+pitch+' 个字，'+(m===1?'请求刚好分开，一轮读完。':'最忙的 Bank 要读 '+m+' 个不同地址。假设每个 Bank 每轮读一个字，至少要 '+m+' 轮。')
       })
     }
     if(id==='03'){
@@ -529,7 +565,7 @@
       point.style.bottom = (y/8)+'%'
       const show = v => +v.toFixed(2)
       label.textContent = (value===1?'1/12':show(x))+' → '+show(y)
-      return (value===1?'向量加法，':'')+show(x)+' FLOP/字节，性能上限 '+show(y)+' GFLOP/s'
+      return (value===1?'逐元素乘法，':'')+show(x)+' FLOP/字节，性能上限 '+show(y)+' GFLOP/s'
     }
   }
 

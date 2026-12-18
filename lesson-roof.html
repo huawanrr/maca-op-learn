@@ -2,9 +2,9 @@
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>性能上限 · MACA 算子实操</title><link rel="stylesheet" href="style.css"></head>
 <body><header><nav class="offnav"><a href="index.html#roof">← 返回正文</a></nav></header>
-<main class="reading"><p class="tag">A5　/　性能上限</p><h1>向量加法的算力与带宽上限</h1><p>把两个各有 100 万个元素的数组相加，结果写入第三个数组。每个元素用 32 位浮点数（FP32）表示，占 4 字节。先假设输入都要从显存读取，结果也要写回显存，每个数只传输一次。</p>
+<main class="reading"><p class="tag">A5　/　性能上限</p><h1>算力、带宽与 Roofline 模型</h1><p>沿用上一节中每个位置都有独立系数的情形，将两个形状相同的 FP32 张量逐元素相乘。设每个张量有 100 万个元素，两个输入各从显存读一次，输出写回显存一次。</p>
 <ul>
-<li><strong>计算量</strong>　每个位置做一次加法，共 100 万次浮点运算。</li>
+<li><strong>计算量</strong>　每个位置做一次乘法，共 100 万次浮点运算。</li>
 <li><strong>数据传输量</strong>　每个位置读两个数、写一个数，共 12 字节。100 万个位置合计 1200 万字节，即 12 MB。</li>
 </ul>
 <h3>计算时间与访存时间的下界</h3>
@@ -19,7 +19,7 @@
 </thead>
 <tbody>
 <tr>
-<td>加法</td>
+<td>乘法</td>
 <td>100 万次 ÷ 8000 亿次/秒</td>
 <td style="text-align: right;">1.25 微秒</td>
 </tr>
@@ -32,9 +32,9 @@
 </table></div>
 <p>GPU 可以一边算前面的元素，一边读后面的元素。即使两项工作完全重叠，最后一批数据也得传完，整个算子至少需要 <strong>120 微秒</strong>。算力翻倍只会把第一行降到 0.625 微秒，第二行依旧是 120 微秒。</p>
 <h3>Roofline 模型与算术强度</h3>
-<p>把刚才的两个工作量相除，就得到<strong>算术强度</strong>，也就是每传输 1 字节数据，平均做多少次浮点运算。一次浮点运算记作 1 FLOP。向量加法的算术强度只有 1/12 FLOP/字节。</p>
+<p>把计算量除以传输量，就得到<strong>算术强度</strong>，也就是每传输 1 字节数据，平均做多少次浮点运算。一次浮点运算记作 1 FLOP。上述逐元素乘法的算术强度为 1/12 FLOP/字节。</p>
 <p>图的横轴表示算术强度，纵轴表示每秒能完成的浮点运算量。1 GFLOP/s 表示每秒 10 亿次浮点运算。调高算术强度时，性能上限先随之上升，到达峰值算力后保持不变。</p>
-<figure data-model="roof"><figcaption>图 1　假设显存带宽为 100 GB/s，峰值算力为 800 GFLOP/s。向量加法靠近左端，拖动滑块，观察折点前后性能上限如何变化。</figcaption></figure>
+<figure data-model="roof"><figcaption>图 1　假设显存带宽为 100 GB/s，峰值算力为 800 GFLOP/s。上例位于斜线左端，性能上限约为 8.33 GFLOP/s。</figcaption></figure>
 
 <p>沿着<strong>斜线</strong>看。如果每传输 1 字节能做 2 次运算，100 GB/s 的带宽每秒最多支持 2000 亿次运算。把同一份数据多用几次，平均每字节做 4 次有用运算，上限就能到 400 GFLOP/s。这一区间受带宽限制。</p>
 <p>到了<strong>拐点</strong>，每字节做 8 次运算，恰好能用满 800 GFLOP/s 的算力。再往右，算力成了限制，上限是一条水平线。两段线连起来像屋顶，这就是 <strong>Roofline 模型</strong>名称的由来。</p>

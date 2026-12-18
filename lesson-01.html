@@ -2,22 +2,54 @@
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>向量加法 · MACA 算子实操</title><link rel="stylesheet" href="style.css"></head>
 <body><header><nav class="offnav"><a href="index.html#01">← 返回正文</a></nav></header>
-<main class="reading"><p class="tag">01　/　向量加法</p><h1>连续访问与数据传输</h1><p>两个长度为 1024 的 FP32 数组相加，共需 1024 次加法。每个位置读两个数、写一个数，每个数占 4 字节，逻辑读写量为 1024 × 3 × 4 = 12 KiB。改变线程分工可以改变访存指令和传输次数，输入和输出的大小保持不变。</p>
-<h3>逐元素计算</h3>
-<p>向量加法（Vector Add）将两个长度为 N 的向量按相同位置相加。对于形状相同、按相同顺序连续存放的多维张量，也可以按存储顺序逐元素处理。</p>
+<main class="reading"><p class="tag">01　/　向量加法</p><h1>从逐元素相加到连续访存</h1><p>向量加法（Vector Add）将两个长度为 N 的向量按相同位置相加。对于形状相同、按相同顺序连续存放的多维张量，也可以按存储顺序逐元素处理。</p>
 <div class="equation"><div>C[i] = A[i] + B[i]，0 ≤ i &lt; N</div></div>
 
-<p>N 是向量长度，方括号里的 i 是元素编号，从 0 开始。固定一个 i，等号右边只出现这一个编号。无论一个线程处理一个位置，还是后文一次处理四个位置，做的依旧是彼此独立的相加。</p>
-<p>取 A = [2, −1, 4]，B = [3, 5, −2]，得到 C = [5, 4, 2]。每个输出只依赖同一位置的两个输入，各线程之间无需交换数据。</p>
+<p>每个输出只依赖同一位置的两个输入。设 N = 515，下标从 0 开始。最后三个位置的输入和输出如下。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>下标 i</th>
+<th style="text-align: right;">A[i]</th>
+<th style="text-align: right;">B[i]</th>
+<th style="text-align: right;">C[i]</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>512</td>
+<td style="text-align: right;">−3</td>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">2</td>
+</tr>
+<tr>
+<td>513</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">−7</td>
+<td style="text-align: right;">−5</td>
+</tr>
+<tr>
+<td>514</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">−2</td>
+<td style="text-align: right;">2</td>
+</tr>
+</tbody>
+</table></div>
+<p>向量加法中，A[i] 和 B[i] 一一对应。矩阵加偏置则是另一种常见的加法。<strong>偏置</strong>是给特征加上的常量。若每列有一个偏置，计算规则为 Y[r, c] = X[r, c] + b[c]。两行的第 2 列都会读取 b[2]，这就是 A4 中每列共用一个数的广播。</p>
 <h3>一维线程索引</h3>
 <p>采用一维网格，每个线程块含有相同数量的线程。<code>blockIdx.x</code> 是块编号，<code>blockDim.x</code> 是每块的线程数，<code>threadIdx.x</code> 是线程在块内的编号。前两个量的乘积表示当前块负责的起始位置。</p>
 <pre><code class="language-cpp">int i = blockIdx.x * blockDim.x + threadIdx.x;
 if (i &gt;= n) return;
 out[i] = a[i] + b[i];
 </code></pre>
-<p>设 N = 257，每块 256 个线程，向上取整后需要两个块。第 0 块覆盖下标 0～255。第 1 块的起始位置是 256，只有块内编号 0 的线程有对应的元素。其余线程在读取 A、B 前退出。这就是<strong>尾块的边界判断</strong>。</p>
+<p>每个线程计算一个输出，每块有 256 个线程，515 ÷ 256 向上取整得到 3 个块。前两个块覆盖下标 0～511，最后一个块称为<strong>尾块</strong>。它的起始下标为 2 × 256 = 512，块内线程 0、1、2 正好负责表中的三个结果。</p>
+<p>块内线程 3 算出的下标是 515，已经超出最后一个有效下标 514。代码中的 <code>if (i &gt;= n) return;</code> 让它和后面的线程在读写数组之前退出。</p>
+<figure data-lesson="threads" id="fig-threads"></figure>
+
+<p>线程在线程束中的位置称为 <strong>Lane</strong>。尾块的第一个线程束中，只有 Lane 0、1、2 参与数组读写。每个位置用一位表示是否参与，所有位合起来就构成<strong>掩码（Mask）</strong>。同一线程束内的线程走不同的执行路径时，会出现<strong>分支分歧（Divergence）</strong>，硬件可能需要分别执行各条路径。</p>
 <h3>访问地址与传输区间</h3>
-<p>一次 FP32 向量加法要读两个 4 字节的数，再写回一个 4 字节的结果。处理一百万个元素，按输入输出计算就要搬运 12 MB。每搬运 12 字节只做一次加法，大向量的执行时间很容易受数据传输速度限制。</p>
+<p>每次 FP32 加法读两个 4 字节的数，写回一个 4 字节的结果。515 个位置的逻辑读写量为 515 × 12 = 6,180 字节。与 A5 的逐元素乘法一样，每 12 字节只对应一次浮点运算。在大向量上，执行时间很容易受数据传输速度限制。</p>
 <p><strong>带宽（Bandwidth）</strong>表示单位时间内能传输的数据量，常用 GB/s 表示。它与<strong>延迟（Latency）</strong>描述的现象不同。延迟指从发出一次请求到数据可用要等多久。许多线程可以同时发出请求，即使单次等待很长，整体仍可能维持很高的带宽。</p>
 <p>内存系统按一定粒度传送数据，一次这样的传送称为一次<strong>内存事务（Memory Transaction）</strong>。</p>
 <p>假设 8 个线程各读一个 FP32。数组 A 的起始地址是 32 的整数倍，这称为 <strong>32 字节对齐</strong>。为便于推算，假定每次事务覆盖一个对齐的 32 字节区间，即 A[0] 到 A[7] 属于第一区间，A[8] 到 A[15] 属于第二区间，依此类推。这里的区间大小只用于举例。</p>
@@ -53,7 +85,7 @@ out[i] = a[i] + b[i];
 <p><strong>合并访存（Memory Coalescing）</strong>是硬件把同一条访存指令中多个活跃线程的地址请求，按地址所在的区间合并处理的过程。判断能否合并时，可以把同一条指令访问的地址圈出来，数一数它们覆盖了几个区间。</p>
 <p>向量加法中，读取 A、读取 B、写入 C 各自都可以连续进行。三条指令要分别分析。上表描述一次指令涉及的区间，实际显存流量还会受到缓存命中和相邻线程束复用数据的影响。</p>
 <h3>向量化读写与指令数量</h3>
-<p>让线程 i 负责从 4i 开始的四个位置。计算 256 个数，原来要 256 个线程，现在只要 64 个。每个线程仍需读 A 四次、读 B 四次、写 C 四次。如果编译器逐个数读取，第一轮相邻线程读到的是 A[0]、A[4]、A[8]……上面好不容易排好的连续地址又被拆开了。</p>
+<p>让线程 i 负责从 4i 开始的四个位置。前 512 项原先需要 512 个线程，现在只需 128 个。若编译器逐个数读写，每个线程仍需读 A 四次、读 B 四次、写 C 四次。第一轮相邻线程读到的是 A[0]、A[4]、A[8]……相邻地址之间隔了 16 字节。</p>
 <p>换一种表达方式。把连续四个 FP32 看成一组，让一个线程用一次较宽的访问取回整组数据。这叫<strong>向量化访存（Vectorized Access）</strong>。MACA C++ 中的 <code>float4</code> 含有 x、y、z、w 四个分量，占 16 字节。下面仍用原来的全局线程编号 i。</p>
 <pre><code class="language-cpp">int p = 4 * i;
 if (p + 3 &lt; n) {
@@ -69,38 +101,34 @@ if (p + 3 &lt; n) {
 }
 </code></pre>
 <p><strong>地址对齐（Alignment）</strong> 指起始地址满足访问宽度的要求。这里三个数组的起始地址都要是 16 的整数倍。每次前进 16 字节，对齐关系就能保持。若从 A[1] 开始取数据，起点只挪了 4 字节，却已经不能这样直接转换。</p>
-<p>回到 N = 257。线程 0～63 各处理四个数，线程 64 单独处理第 256 个数。若编译器生成 128 位宽的访存指令，完整一组的读写可从 12 条标量指令减到 3 条，但仍需搬运 48 字节、完成四次加法。显存带宽已经用满时，减少指令未必能缩短耗时。</p>
+<p>仍取 N = 515。线程 0～127 各处理四个数，共覆盖 512 项。线程 128 从下标 512 开始，剩余三个元素不够一次 <code>float4</code> 读取，因此进入循环，依次处理 512、513、514。原来由尾块三个线程完成的计算，现在由同一个线程完成。</p>
+<p>若编译器生成 128 位宽的访存指令，完整一组的读写可从 12 条标量指令减到 3 条，但仍需搬运 48 字节、完成四次加法。显存带宽已经用满时，减少指令未必能缩短耗时。</p>
 <figure data-lesson="vector" id="fig-vector"></figure>
 
-<h3>算子融合与中间数组</h3>
-<p>假定加法之后紧跟一次 ReLU，它将负数置零。若 <code>A[0] = −3</code>、<code>B[0] = 1</code>，加法得到 −2，最终输出为 0。当这个和只供 ReLU 使用时，线程可以直接在寄存器中完成判断，省去中间值 −2 的写回和读取。</p>
+<h3>计算图与算子融合</h3>
+<p><strong>计算图</strong>用节点表示算子，用连线表示数据流向。设向量加法的输出 C 接着送入 <strong>ReLU</strong>，它把负数置零，其他数保持不变。本节开头的 C[513] = −5，经过 ReLU 后变成 0，最后三项的输出为 <code>[2, 0, 2]</code>。</p>
+<p>分别启动两个核函数时，加法先把 C 写入全局内存，ReLU 再读回 C。若只有 ReLU 使用这份和，线程可以把和暂存在寄存器里，判断正负后直接写出最终结果。把连续的算子放进同一个核函数执行，称为<strong>算子融合（Operator Fusion）</strong>。</p>
 <div class="scroll"><table>
 <thead>
 <tr>
-<th>处理方式</th>
-<th style="text-align: right;">读输入</th>
-<th style="text-align: right;">写中间和</th>
-<th style="text-align: right;">读中间和</th>
-<th style="text-align: right;">写结果</th>
+<th>执行方式</th>
+<th>每个位置的读写</th>
+<th style="text-align: right;">515 项合计</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>两个内核先后执行</td>
-<td style="text-align: right;">8 KiB</td>
-<td style="text-align: right;">4 KiB</td>
-<td style="text-align: right;">4 KiB</td>
-<td style="text-align: right;">4 KiB</td>
+<td>分两次执行</td>
+<td>读 A、B，写 C，读 C，写结果</td>
+<td style="text-align: right;">10,300 字节</td>
 </tr>
 <tr>
-<td>同一线程加完就比较</td>
-<td style="text-align: right;">8 KiB</td>
-<td style="text-align: right;">0</td>
-<td style="text-align: right;">0</td>
-<td style="text-align: right;">4 KiB</td>
+<td>融合执行</td>
+<td>读 A、B，写结果</td>
+<td style="text-align: right;">6,180 字节</td>
 </tr>
 </tbody>
 </table></div>
-<p>仍用开头的 1024 个位置。让和暂存在寄存器里，比较后再写回，程序请求读写的数据量就从 20 KiB 降到了 12 KiB。把前后两步放进同一个内核执行，叫作<strong>算子融合</strong>。如果另一个分支还需要这些未经处理的和，就得为它保留一份，表中省下的两笔开销也要重新算。</p>
-<p>现在可以区分三件事了。合并访存关心一组地址能装进多少次传输，向量化关心一条指令能处理几个元素，融合则可能直接去掉一个中间数组。上表统计的是程序读写量，缓存命中还会影响真正到达显存的字节数。</p>
+<p>省去 C 的一次写入和一次读取，逻辑读写量减少 <strong>515 × 4 × 2 = 4,120 字节</strong>。若其他分支还要读取原始的和，仍需写出 C。实际显存流量还会受缓存命中影响。</p>
+<p>三种优化作用在不同环节。合并访存减少分散地址带来的额外传输，向量化让一条指令处理多个元素，融合则可以省去中间数组的读写。</p>
 <p>矩阵转置会改变元素的排列顺序。即使相邻线程仍然连续读取输入，写入位置也可能相距很远。</p><script defer src="trace.js"></script></main></body></html>
