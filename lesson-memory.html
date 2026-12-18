@@ -2,11 +2,31 @@
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>存储层次 · MACA 算子实操</title><link rel="stylesheet" href="style.css"></head>
 <body><header><nav class="offnav"><a href="index.html#memory">← 返回正文</a></nav></header>
-<main class="reading"><p class="tag">A3　/　存储层次</p><h1>数据的存放与共享</h1><h3>谁需要读到这份数据</h3>
-<p>两个数组预先放在 GPU 上，每个块都需要读取其中的一段。所有线程都能寻址的这片存储空间称为<strong>全局内存（Global Memory）</strong>。计算结束后，线程也把结果写到这里，供后续计算使用。</p>
-<p>跟着第 2 号块的 0 号线程看一次读写。它从 A[512] 读到 −3，从 B[512] 读到 5，算出 2，再把 2 写入 C[512]。运算时临时保存这些数的高速存储位置叫<strong>寄存器（Register）</strong>。每个线程有自己的一组寄存器，其他线程不能像读数组那样直接按地址读取它们。</p>
-<p>逐个位置相加时，线程之间无需交换结果。如果下一步要把同一个块内的结果加在一起，就需要让其他线程也能读到部分结果。一个办法是把数据写入本块共用的<strong>共享内存（Shared Memory）</strong>。等参与写入的线程都写完，块内线程就可以读取彼此留下的数据。其他块不能直接访问本块的这份存储。</p>
+<main class="reading"><p class="tag">A3　/　存储层次</p><h1>数据的存放与共享</h1><p>GPU 的存储层次可以从两个角度理解。<strong>访问范围</strong>决定哪些线程能使用一份数据，<strong>物理位置</strong>影响访问这些数据所需的时间。</p>
+<h3>按访问范围划分</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>存储空间</th>
+<th>访问范围与用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>寄存器<br><small>Register</small></td>
+<td>单个线程私有，存放当前运算的操作数和中间结果。</td>
+</tr>
+<tr>
+<td>共享内存<br><small>Shared&nbsp;Memory</small></td>
+<td>同一线程块内的线程共用，便于交换和重复使用数据。</td>
+</tr>
+<tr>
+<td>全局内存<br><small>Global&nbsp;Memory</small></td>
+<td>不同线程块都能访问，通常用于存放输入和输出。</td>
+</tr>
+</tbody>
+</table></div>
 <h3>片上存储与显存</h3>
 <p>寄存器和共享内存位于 GPU 芯片内部。独立显卡的全局内存通常由芯片外的显存提供。全局内存是程序看到的地址空间，显存是实际存放数据的硬件。</p>
-<p><strong>缓存（Cache）</strong> 由硬件管理。靠近计算单元的一级缓存（L1）和多个计算单元共享的二级缓存（L2）可以保留近期访问的数据。读取全局内存时，如果缓存中已有所需数据，就可以省去一次显存读取。这称为<strong>缓存命中</strong>。若这一层没有所需数据，就发生了<strong>缓存未命中</strong>，需要继续向下一层请求。因而程序发出的读取次数和最终访问显存的次数可能相差很大。</p>
+<p><strong>缓存（Cache）</strong> 由硬件管理。靠近计算单元的一级缓存（L1）和多个计算单元共享的二级缓存（L2）可以保留近期访问的数据。读取全局内存时，如果缓存中已有所需数据，就可以省去一次显存读取。</p>
 <p><strong>计算思路</strong>　CPU 通常侧重缩短单个任务的完成时间（低延迟），GPU 则侧重把任务拆成能并行处理的部分，提高单位时间内的处理量（高吞吐量）。</p></main></body></html>

@@ -2,15 +2,9 @@
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>GPU 架构 · MACA 算子实操</title><link rel="stylesheet" href="style.css"></head>
 <body><header><nav class="offnav"><a href="index.html#00">← 返回正文</a></nav></header>
-<main class="reading"><p class="tag">A1　/　GPU 架构</p><h1>模型里的一次加法，怎样交给 GPU？</h1><p>在语言模型里，一个词元（模型处理文本的基本单位）可以用一组数表示。这组数经过一层计算后，模型常常还会把原来的数加回来。把原输入绕过中间计算、直接加到计算结果上的做法叫<strong>残差连接</strong>。</p>
-<p>为了看清最后几个位置怎样分配给线程，我们用一组长度为 515 的数据做示例。把原输入记作 B，经过这一层计算得到的结果记作 A。两路数据在加法处汇合，得到 C。我们把计算画成节点，用连线表示数据流向，这样的图就叫<strong>计算图</strong>。</p>
-<figure data-lesson="residual" id="fig-residual"></figure>
-
-<h3>只看两条路径汇合的地方</h3>
-<p>从 0 开始编号，假设 A[512] 是 −3，B[512] 是 5，那么 C[512] 就是 2。只要这两个数准备好了，就能算出这个结果，无需等 C[511] 算完。</p>
-<p>给定输入，按照约定的规则得到输出，这样的一项计算叫作<strong>算子（Operator）</strong>。图里的加法算子把两个等长数组相同位置的数相加，规则是 <strong>C[i] = A[i] + B[i]</strong>。一旦 A 和 B 就绪，515 次加法可以独立进行。</p>
-<h3>GPU 怎样利用这种独立性</h3>
-<p><strong>GPU（图形处理器）</strong> 是面向大规模并行计算的处理器。它包含大量执行单元，适合对多组数据同时执行相同的运算。这种计算方式称为<strong>数据并行</strong>。</p>
+<main class="reading"><p class="tag">A1　/　GPU 架构</p><h1>GPU 的硬件组成</h1><p><strong>GPU（图形处理器）</strong> 是面向大规模并行计算的处理器。它包含大量执行单元，适合对多组数据同时执行相同的运算。这种计算方式称为<strong>数据并行</strong>。</p>
+<h3>计算层次</h3>
+<p><strong>GPU → 计算单元（AP）→ 执行单元</strong></p>
 <p>沐曦 GPU 由多个可以并行工作的<strong>计算单元（AP）</strong>组成。每个 AP 内部，调度器选择当前可以执行的指令，执行单元完成运算，片上存储保存计算所需的数据。</p>
 <h3>设备与主机</h3>
-<p>在独立显卡系统中，GPU 和显存位于<strong>设备端（Device）</strong>。显存存放输入、权重和计算结果。<strong>主机端（Host）</strong> 负责提交计算任务，主机内存和显存通过连接主机与显卡的总线交换数据。</p><script defer src="trace.js"></script></main></body></html>
+<p>在独立显卡系统中，GPU 和显存位于<strong>设备端（Device）</strong>。显存存放输入、权重和计算结果。<strong>主机端（Host）</strong> 负责提交计算任务，主机内存与显存之间可以通过 PCIe 等互连传输数据。</p></main></body></html>

@@ -2,16 +2,31 @@
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>执行模型 · MACA 算子实操</title><link rel="stylesheet" href="style.css"></head>
 <body><header><nav class="offnav"><a href="index.html#lanes">← 返回正文</a></nav></header>
-<main class="reading"><p class="tag">A2　/　执行模型</p><h1>线程层次与硬件调度</h1><h3>515 次加法怎样分给线程</h3>
-<p>把“读取同一位置的两个数，相加后写回”这段工作写成一个在 GPU 上执行的函数，就得到一个<strong>核函数（Kernel）</strong>。运行时，许多个<strong>线程（Thread）</strong>各自执行这段函数。每个线程都有自己的编号，可以据此选出要处理的位置。</p>
-<p>假设每个线程负责一个结果。为方便分配工作，把 256 个线程编成一组，称为一个<strong>线程块（Block）</strong>。块内线程可以交换数据，也可以约定在某一步等到同伴全部到齐再继续。</p>
-<p>前两个块分别处理第 0～255 和第 256～511 个位置。第三个块处理剩下的 3 个位置。一次核函数启动所组织的全部线程块合称一个<strong>网格（Grid）</strong>。</p>
-<p>这次网格中有 3 个块，共 768 个线程。块和线程都从 0 开始编号。要找到刚才的 C[512]，看 2 号块的 0 号线程就行，前面两块已经分走了 2 × 256 个位置。</p>
-<p>在图中选中 2 号块，把线程号从 0 调到 3。此时下标变成 515，刚好越过最后一个有效下标 514。从这个线程起，块内剩余的线程都必须跳过数组读写。</p>
-<figure data-lesson="threads" id="fig-threads"></figure>
-
+<main class="reading"><p class="tag">A2　/　执行模型</p><h1>线程层次与硬件调度</h1><p><strong>核函数（Kernel）</strong> 是在 GPU 上并行执行的计算程序。启动一次核函数会创建一个网格，网格中的线程执行同一段程序，各自处理分配到的数据。</p>
+<h3>逻辑层次</h3>
+<p><strong>网格 → 线程块 → 线程</strong></p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>层次</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>网格<br><small>Grid</small></td>
+<td>一次核函数启动所包含的全部线程块。</td>
+</tr>
+<tr>
+<td>线程块<br><small>Block</small></td>
+<td>一组可以通过共享内存交换数据、在块内同步的线程。</td>
+</tr>
+<tr>
+<td>线程<br><small>Thread</small></td>
+<td>执行程序的基本逻辑单位，有自己的编号和局部变量。</td>
+</tr>
+</tbody>
+</table></div>
 <h3>硬件调度</h3>
 <p>GPU 将线程块分配给 AP。同一个块由一个 AP 执行，资源允许时，一个 AP 可以同时容纳多个块。</p>
-<p>AP 将块内的线程分成若干<strong>线程束（Warp）</strong>，以线程束为单位调度指令。一条指令可以让束内多个活跃线程分别处理各自的数据。这种执行方式称为 <strong>SIMT（单指令多线程）</strong>。</p>
-<p>线程在束内的位置称为 <strong>Lane</strong>，从 0 开始编号。在第三个块的第一束线程里，只有前 3 个位置还有数据。执行受边界条件保护的读取时，只有 Lane 0、1、2 参与。用一个二进制位标记一个位置是否参与，就得到<strong>掩码（Mask）</strong>。</p>
-<p>同一束内的线程遇到条件判断时，若一部分需要执行一个分支，另一部分需要执行另一个分支，就发生了<strong>分支分歧（Divergence）</strong>。硬件可能要分别执行两条路径，每次只让对应的线程工作。若整束线程选择相同的路径，就没有这种分歧。</p><script defer src="trace.js"></script></main></body></html>
+<p>AP 将块内的线程分成若干<strong>线程束（Warp）</strong>，以线程束为单位调度指令。一条指令可以让束内多个活跃线程分别处理各自的数据。这种执行方式称为 <strong>SIMT（单指令多线程）</strong>。</p></main></body></html>

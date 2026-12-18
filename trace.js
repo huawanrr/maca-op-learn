@@ -80,30 +80,10 @@
       dot.setAttribute('visibility','visible')
       move.beginElement()
     }
-    if(id==='residual'){
-      choose('查看下标',['512','513','514'])
-      init('残差连接 · 跟着一个位置看两路数据怎样相加',192,i=>{
-        const a=[-3,2,4][i], b=[5,-7,-4][i], n=512+i
-        const num=x=>String(x).replace('-','−')
-        line(230,36,112,51,teal,2,true)
-        line(230,36,348,51,rust,2,true)
-        cell(230,20,180,'输入 B · 515 个数')
-        label(112,68,'经过模型层',teal)
-        label(348,68,'保留原输入',rust)
-        const left=line(112,116,230,153,teal,2,true)
-        const right=line(348,116,230,153,rust,2,true)
-        cell(112,100,154,'A['+n+'] = '+num(a),pale,teal)
-        cell(348,100,154,'B['+n+'] = '+num(b),sand,rust)
-        cell(230,169,268,'C['+n+'] = '+num(a)+' + '+(b<0?'('+num(b)+')':b)+' = '+num(a+b),ink,'white')
-        transfer(left.getAttribute('d'),teal)
-        transfer(right.getAttribute('d'),rust)
-        return '计算 C['+n+'] 时，只用到 A['+n+'] 和 B['+n+']。其他位置可以同时计算。'
-      })
-    }
     if(id==='threads'){
       choose('线程块',['0','1','2'],2)
       range('块内线程号',0,255,0)
-      init('515 个元素，最后一个线程块里谁有活干？',193,(b,t)=>{
+      init('线程编号与尾块边界',193,(b,t)=>{
         const idx=256*b+t, live=idx<515
         seq(3).forEach(i=>{
           const x=80+150*i
@@ -124,7 +104,7 @@
       choose('连续方向',['按行','按列'])
       range('行 r',0,1,1)
       range('列 c',0,3,2)
-      init('同一个元素，在内存里排第几个？',211,(col,r,c)=>{
+      init('矩阵坐标与内存偏移',211,(col,r,c)=>{
         const at=i=>col?(i%4)*2+(i>>2):i, pick=r*4+c
         const x=i=>126+69*(i%4), y=i=>23+38*(i>>2), u=i=>34+56*at(i)
         const letter=i=>'ABCDEFGH'[i]
@@ -142,7 +122,7 @@
     if(id==='vector'){
       choose('每条指令',['1 个数','4 个数'])
       range('元素总数 N',256,259,257)
-      init('一次读四个数，能省几条指令？',192,(wide,n)=>{
+      init('向量化宽度与读写指令数',192,(wide,n)=>{
         const tail=n%4
         ;['读 A','读 B','写 C'].forEach((s,i)=>{
           const y=24+i*43
@@ -160,7 +140,7 @@
     if(id==='transpose'){
       range('输入行 r',0,3,1)
       range('输入列 c',0,3,2)
-      init('转置时，谁接手了这个数？',219,(r,c)=>{
+      init('转置前后的线程分工',219,(r,c)=>{
         const x=i=>22+40*i, y=i=>60+39*i, u=i=>318+40*i
         label(82,18,'共享内存',grey)
         label(378,18,'输出 Y',grey)
@@ -179,7 +159,7 @@
     if(id==='pair'){
       choose('配对规则',['相邻两维','前后半区'])
       range('第几对（从 0 起）',0,3,1)
-      init('RoPE 的两个分量能一次读出来吗？',155,(half,i)=>{
+      init('RoPE 的分量布局与成对读取',155,(half,i)=>{
         const a=half?i:i*2, b=half?i+4:a+1, x=j=>34+56*j
         label(5,15,'内存中的 8 个 FP32 分量',grey,'start')
         ;[a,b].forEach((j,k)=>{
@@ -192,7 +172,7 @@
     }
     if(id==='tile'){
       choose('分块边长',['1','2','4','8','16'],2)
-      init('算一块 16 × 16 的输出，能少读多少？',231,j=>{
+      init('16 × 16 输出块内的数据复用',231,j=>{
         const s=2**j, count=(16/s)**2, reads=count*2*s*32
         label(102,15,'输出分成 '+count+' 块',grey)
         seq(256).forEach(i=>{
@@ -210,7 +190,7 @@
     }
     if(id==='barrier'){
       choose('第二轮开始前',['等待第一轮写完','提前读取'])
-      init('少一次同步，线程 0 可能读到什么？',212,early=>{
+      init('同步时机对读取结果的影响',212,early=>{
         const xs=[55,173,287,405], right=early?40:120
         xs.forEach((x,i)=>{
           line(x,59,i%2?335:125,102,i%2?grey:teal,2,true)
@@ -228,7 +208,7 @@
     if(id==='cache'){
       range('一行的元素数',1024,8192,4096,1024)
       choose('处理方式',['每遍重读','保留中间值'],1)
-      init('Softmax 少读两遍输入，要多留多少数据？',213,(n,keep)=>{
+      init('Softmax 的输入缓存与读取次数',213,(n,keep)=>{
         const k=n/256
         ;['求最大值','求指数和','归一化'].forEach((s,i)=>{
           const x=78+i*152, local=i>0&&keep
@@ -245,7 +225,7 @@
     }
     if(id==='merge'){
       choose('每个线程保留',['第 1 名','前 2 名'])
-      init('取全局前两名，能只交出各自的冠军吗？',213,all=>{
+      init('局部候选数量对全局前两名的影响',213,all=>{
         const winners=all?[0,1]:[0,2]
         const x=[64,173,287,396]
         label(118,17,'线程 0',grey)
@@ -264,7 +244,7 @@
     }
     if(id==='balance'){
       range('分给专家 0 的行数',0,64,33)
-      init('只挪一行，为什么要多开一个块？',213,n=>{
+      init('行数变化与线程块分配',213,n=>{
         const sizes=[n,64-n], blocks=sizes.map(s=>Math.ceil(s/32)), total=blocks[0]+blocks[1]
         sizes.forEach((s,e)=>{
           const y=56+e*96
@@ -279,7 +259,7 @@
     if(id==='fusion'){
       choose('计算方式',['分开执行','融合执行'])
       range('中间向量长度',1024,4096,2048,1024)
-      init('门控和上投影的结果在哪里交给激活函数？',201,(fused,n)=>{
+      init('门控与上投影的中间结果',201,(fused,n)=>{
         const kib=n*4/1024, c=fused?teal:rust
         ;['门控','上投影'].forEach((s,i)=>{
           const y=49+76*i, v=y
@@ -299,7 +279,7 @@
     if(id==='01'){
       range('相邻线程的下标差',1,8,1)
       range('起点右移几个数',0,7,0)
-      init('8 个线程要读几个 32 字节区间？',204,(step,offset)=>{
+      init('8 个线程覆盖的 32 字节区间',204,(step,offset)=>{
         const addresses=seq(8).map(i=>offset+i*step)
         const touched=new Set(addresses.map(a=>a>>3))
         label(6,15,'线程编号',grey,'start')
@@ -320,7 +300,7 @@
     }
     if(id==='02'){
       choose('每行末尾补几个数',['0','1','2','3'])
-      init('同读第 0 列，四个请求会不会挤在一起？',231,pad=>{
+      init('共享内存的列间距与 Bank 冲突',231,pad=>{
         const pitch=4+pad, counts=[0,0,0,0]
         label(7,15,'四个线程读取的字地址',grey,'start')
         seq(4).forEach(i=>{
@@ -341,7 +321,7 @@
     if(id==='03'){
       range('一起移动 Q 和 K',0,20,2)
       range('K 比 Q 靠后几位',0,18,3)
-      init('位置变了，两个向量的夹角也会变吗？',228,(q,d)=>{
+      init('相对位置与旋转角度差',228,(q,d)=>{
         const xy=(a,r)=>[118+r*Math.cos(a*Math.PI/18),114-r*Math.sin(a*Math.PI/18)]
         point(118,114,94,'#f1f4ef')
         line(12,114,224,114,'#bbcfc4',1)
@@ -362,7 +342,7 @@
     if(id==='04'){
       let selected=1
       range('改动 A 的左上角',-3,6,2)
-      init('点一下 C，看看它用到了哪两行',252,a=>{
+      init('输出元素与输入行的对应关系',252,a=>{
         const A=[[a,1,3],[3,2,1]],B=[[4,2,1],[5,-1,2]],r=selected>>1,c=selected%2
         const dot=(i,j)=>A[i].reduce((s,v,k)=>s+v*B[j][k],0)
         ;[A,B].forEach((m,t)=>{
@@ -402,7 +382,7 @@
     if(id==='05'){
       range('改动第一个数',0,9,1)
       choose('追踪哪条线程的贡献',['0','1','2','3'])
-      init('一份平方和怎样传给四条线程？',282,(v,lane)=>{
+      init('四个线程之间的平方和归约',282,(v,lane)=>{
         const a=[v,2,3,4],p=a.map((x,i)=>x*x+(i+5)**2)
         const q=p.map((x,i)=>x+p[i^2]),sum=q[0]+q[1]
         ;['线程','平方和','隔两条加','相邻加'].forEach((s,i)=>label(4,[18,62,158,254][i],s,grey,'start'))
@@ -428,7 +408,7 @@
     }
     if(id==='06'){
       range('第二段的分数',994,1006,1001)
-      init('为什么两段的分母不能直接相加？',222,b=>{
+      init('不同最大值下的分母合并',222,b=>{
         const m=Math.max(1000,b),e=[1000,b].map(s=>Math.exp(s-m)),z=e[0]+e[1]
         label(6,15,'各减各的最大值',grey,'start')
         label(160,15,'取指数',grey)
@@ -452,7 +432,7 @@
 
     if(id==='07'){
       range('词元 0 给专家 0 的分数',0,5,1)
-      init('把分数调到 2，谁会拿到第二个名额？',224,s=>{
+      init('专家同分时的选择顺序',224,s=>{
         const scores=[s,3,2,0]
         const order=seq(4).sort((a,b)=>scores[b]-scores[a]||a-b)
         const [a,b]=order, p=1/(1+Math.exp(scores[b]-scores[a]))
@@ -480,7 +460,7 @@
     if(id==='08'){
       choose('追踪哪一行',['词元 0','词元 1'])
       range('词元 0 的第一个数',0,5,1)
-      init('一行输入交给两位专家，结果放在哪里？',242,(t,v)=>{
+      init('词元与专家输出行的对应关系',242,(t,v)=>{
         const x=[[1,2],[2,1]], expert=[0,1,2,2], source=[1,0,0,1], w=[0.5,0.731,0.269,0.5]
         x[0][0]=v
         const result=source.map((s,i)=>[x[s][0],x[s][1],x[s][0]+x[s][1]][expert[i]])
@@ -508,7 +488,7 @@
     if(id==='09'){
       const rows=[0,128,256,257,258]
       choose('补齐后的行号',rows,3)
-      init('同一行数据，在权重表里是第几行？',258,j=>{
+      init('填充行号与路由权重下标',258,j=>{
         const row=rows[j], e=Math.floor(row/128), local=row%128, valid=local<[1,1,2][e], raw=e+local
         label(69,17,'输入 / 输出行',grey)
         label(225,17,'组内位置',grey)

@@ -2,7 +2,7 @@
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>旋转位置编码 · MACA 算子实操</title><link rel="stylesheet" href="style.css"></head>
 <body><header><nav class="offnav"><a href="index.html#03">← 返回正文</a></nav></header>
-<main class="reading"><p class="tag">03　/　旋转位置编码</p><h1>为什么要成对读取数据</h1><p>把平面上的点 <code>(3, 4)</code> 逆时针旋转 90°，结果是 <code>(−4, 3)</code>。如果让两个线程分别计算新的横坐标和纵坐标，它们都得先拿到原来的两个数。换一个分工，让一个线程负责一对坐标，能省掉哪些重复的读取和计算？</p>
+<main class="reading"><p class="tag">03　/　旋转位置编码</p><h1>成对计算与数据复用</h1><p>平面上的点 <code>(3, 4)</code> 逆时针旋转 90° 后得到 <code>(−4, 3)</code>。在一般角度下，旋转后的横、纵坐标都依赖原来的两个分量。由同一个线程计算一对坐标，可以复用这两个分量和对应的正弦、余弦值。</p>
 <h3>二维旋转</h3>
 <p>模型先把文本切成一个个处理单位，称为<strong>词元（Token）</strong>。在注意力机制中，每个词元都有用于发起查询的向量 Q（Query）和供查询匹配的向量 K（Key）。一个词元的 Q 与另一个词元的 K 做点积，即把对应分量相乘再求和，得到两者的匹配分数。旋转位置编码（Rotary Position Embedding，RoPE）让这个分数也能反映两个词元的相对位置。</p>
 <p>RoPE 把向量中的两个分量看作平面坐标 (a, b)，按所在位置对应的角度 θ 旋转，得到两个新分量。</p>
@@ -25,7 +25,7 @@ float c = cosine[i], s = sine[i];
 out[2 * i]     = a * c - b * s;
 out[2 * i + 1] = a * s + b * c;
 </code></pre>
-<h3>一对分量能否一次读完</h3>
+<h3>连续分量的向量化读取</h3>
 <p>上一步已经消除了两个线程之间的重复读取。现在看同一线程内的 <code>x[2*i]</code> 和 <code>x[2*i+1]</code>。它们紧挨着，可以沿用向量加法的做法，把读写宽度改成 8 字节。保留前面的边界判断和 c、s 的读取，只替换计算部分。</p>
 <pre><code class="language-cpp">float2 ab =
     reinterpret_cast&lt;const float2*&gt;(x)[i];
@@ -39,7 +39,7 @@ reinterpret_cast&lt;float2*&gt;(out)[i] =
 <p>向量化关注<strong>一个线程一次读写多少数据</strong>，合并访存关注<strong>一组线程访问的地址能否合并</strong>。这里相邻线程分别读取第 0、1 个元素和第 2、3 个元素，两种方式可以同时使用。若采用前半段与后半段配对的布局，同一对的两个分量相隔 D / 2 个位置，读取方式也要随之改变。</p>
 <figure data-lesson="pair" id="fig-pair"></figure>
 
-<h3>旋转为什么能表示相对位置</h3>
+<h3>旋转角之差与相对位置</h3>
 <p>回到开头的 <code>(3, 4)</code>。注意力计算用查询向量 Q 与键向量 K 的点积衡量两者的匹配程度。点积就是让相同位置的分量相乘，再把乘积相加。为看清位置的作用，先令 Q 和 K 都等于这对坐标。</p>
 <div class="scroll"><table>
 <thead>
