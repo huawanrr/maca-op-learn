@@ -391,6 +391,40 @@
         return '字偏移量除以 4 取余数，就得到 Bank 编号。每行占 '+pitch+' 个字，'+(m===1?'请求刚好分开，一轮读完。':'最忙的 Bank 要读 '+m+' 个不同地址。假设每个 Bank 每轮读一个字，至少要 '+m+' 轮。')
       })
     }
+    if(id==='swizzle'){
+      choose('布局',['原布局','补 1 列','XOR'],2)
+      choose('读取逻辑列',['C0','C1','C2','C3'],1)
+      init('同一列在共享内存中的位置',268,(mode,col)=>{
+        const pitch=mode===1?5:4
+        const slot=(r,c)=>mode===2?(c^r):c
+        const offsets=seq(4).map(r=>pitch*r+slot(r,col))
+        const banks=offsets.map(a=>a%4)
+        const hits=seq(4).map(b=>banks.filter(v=>v===b).length)
+        const rounds=Math.max(...hits)
+        const x=i=>72+i*53
+        label(8,17,['原布局','补 1 列','XOR 重排'][mode]+' · 读 C'+col,ink,'start')
+        label(452,17,'占用 '+4*pitch+' 个字　·　'+rounds+' 轮',rounds>1?rust:teal,'end')
+        line(8,40,452,40,'#d7e2df',1)
+        label(19,61,'行',grey)
+        seq(5).forEach(i=>label(x(i),61,i<pitch?'列 '+i:'',grey))
+        label(347,61,'字偏移',grey)
+        label(424,61,'Bank',grey)
+        seq(4).forEach(r=>{
+          const y=96+r*44
+          const color=hits[banks[r]]>1?rust:teal
+          label(19,y,r,ink)
+          seq(4).forEach(c=>{
+            const lit=c===col
+            cell(x(slot(r,c)),y,47,'C'+c,lit?color:'#edf2f1',lit?'white':grey)
+          })
+          cell(x(4),y,47,mode===1?'空':'',mode===1?sand:'transparent',rust)
+          cell(347,y,61,offsets[r],pale,ink)
+          cell(424,y,52,banks[r],color,'white')
+        })
+        const example=mode===2?col+' ^ 2 = '+slot(2,col):slot(2,col)
+        return '第 2 行读取 C'+col+'。物理列为 '+example+'，字偏移为 2 × '+pitch+' + '+slot(2,col)+' = '+offsets[2]+'，对应 Bank '+banks[2]+'。'
+      })
+    }
     if(id==='03'){
       range('一起移动 Q 和 K',0,20,2)
       range('K 比 Q 靠后几位',0,18,3)

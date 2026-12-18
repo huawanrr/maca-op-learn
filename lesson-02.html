@@ -116,4 +116,60 @@ if (c0 + ty &lt; cols &amp;&amp; r0 + tx &lt; rows)
 </tr>
 </tbody>
 </table></div>
-<p>从 5 改到 6，虽然多留出一个位置，访问却又集中到了两个 Bank。判断是否值得补列，可以先把<strong>同一条指令里各线程的地址</strong>写下来，再按 Bank 数取余。若改成一条指令读取多个字，就要把每次访问覆盖的字也算进去。</p><script defer src="trace.js"></script></main></body></html>
+<p>从 5 改到 6，虽然多留出一个位置，访问却又集中到了两个 Bank。判断是否值得补列，可以先把<strong>同一条指令里各线程的地址</strong>写下来，再按 Bank 数取余。若改成一条指令读取多个字，就要把每次访问覆盖的字也算进去。</p>
+<h3 id="swizzle">XOR Swizzle 与行内重排</h3>
+<p>Padding 通过加宽每行错开 Bank。另一种做法是 <strong>Swizzle（地址重排）</strong>。这里保持行宽不变，按行号调整各列在共享内存中的位置。显存里的矩阵布局保持不变。</p>
+<p>仍用 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mo>×</mo><mn>4</mn></mrow><annotation encoding="application/x-tex">4\times4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">4</span></span></span></span> 的 FP32 小块。把逻辑列号 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>c</mi></mrow><annotation encoding="application/x-tex">c</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal">c</span></span></span></span> 与行号 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>r</mi></mrow><annotation encoding="application/x-tex">r</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">r</span></span></span></span> 做<strong>按位异或（XOR）</strong>，就得到实际存放数据的物理列号。异或记作 ⊕，C++ 中写作 <code>^</code>。两个二进制位相同得 0，不同得 1。</p>
+<div class="equation"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mtable rowspacing="0.25em" columnalign="right left" columnspacing="0em"><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><msub><mi>c</mi><mrow><mi mathvariant="normal">p</mi><mi mathvariant="normal">h</mi><mi mathvariant="normal">y</mi><mi mathvariant="normal">s</mi></mrow></msub></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mi>c</mi><mo>⊕</mo><mi>r</mi></mrow></mstyle></mtd></mtr><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow><mi mathvariant="normal">o</mi><mi mathvariant="normal">f</mi><mi mathvariant="normal">f</mi><mi mathvariant="normal">s</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">t</mi></mrow><mo stretchy="false">(</mo><mi>r</mi><mo separator="true">,</mo><mi>c</mi><mo stretchy="false">)</mo></mrow></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mn>4</mn><mi>r</mi><mo>+</mo><mo stretchy="false">(</mo><mi>c</mi><mo>⊕</mo><mi>r</mi><mo stretchy="false">)</mo></mrow></mstyle></mtd></mtr></mtable><annotation encoding="application/x-tex">\begin{aligned}
+c_{\mathrm{phys}} &amp;= c \oplus r \\
+\mathrm{offset}(r,c) &amp;= 4r + (c \oplus r)
+\end{aligned}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:2.7em;vertical-align:-1.1em;"></span><span class="mord"><span class="mtable"><span class="col-align-r"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.6em;"><span style="top:-3.76em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal">c</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">phys</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span><span style="top:-2.26em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathrm">offset</span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0278em;">r</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">c</span><span class="mclose">)</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.1em;"><span></span></span></span></span></span><span class="col-align-l"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.6em;"><span style="top:-3.76em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord mathnormal">c</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⊕</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">r</span></span></span><span style="top:-2.26em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord">4</span><span class="mord mathnormal" style="margin-right:0.0278em;">r</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mopen">(</span><span class="mord mathnormal">c</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⊕</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">r</span><span class="mclose">)</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.1em;"><span></span></span></span></span></span></span></span></span></span></span></span></div>
+
+<p>以逻辑位置 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">[</mo><mn>2</mn><mo separator="true">,</mo><mn>1</mn><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">[2,1]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord">2</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">1</span><span class="mclose">]</span></span></span></span> 为例。列号 1 与行号 2 异或得到 3，写成二进制就是 01₂ ⊕ 10₂ = 11₂。元素放在物理列 3，字偏移量为 <span class="math-tail"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><mn>4</mn><mo>+</mo><mn>3</mn><mo>=</mo><mn>11</mn></mrow><annotation encoding="application/x-tex">2\times4+3=11</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">3</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">11</span></span></span></span>，</span>对应 Bank 3。</p>
+<p>四个线程同时读取逻辑第 1 列时，三种布局的地址如下。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>布局</th>
+<th>字偏移量</th>
+<th>Bank 编号</th>
+<th style="text-align: right;">轮数</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>原布局</td>
+<td>1, 5, 9, 13</td>
+<td>1, 1, 1, 1</td>
+<td style="text-align: right;">4</td>
+</tr>
+<tr>
+<td>补 1 列</td>
+<td>1, 6, 11, 16</td>
+<td>1, 2, 3, 0</td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr>
+<td>XOR</td>
+<td>1, 4, 11, 14</td>
+<td>1, 0, 3, 2</td>
+<td style="text-align: right;">1</td>
+</tr>
+</tbody>
+</table></div>
+<figure data-lesson="swizzle" id="fig-swizzle"></figure>
+
+<p>图中 C1 表示逻辑第 1 列。固定一行，四个列号与同一个行号异或，只会交换位置，不会相互覆盖。固定一列，四个行号与同一个列号异或，结果也恰好遍历 0～3。每行占四个字时，物理列号正好等于 Bank 编号，因此在这个模型里，按行写和按列读都能一轮完成。</p>
+<h3>转置内核中的读写配对</h3>
+<p>回到前面的 <code>tile[16][16]</code>。保留线程坐标与边界判断，<strong>写入和读取都按同一条规则计算物理列</strong>。写入的逻辑坐标为 <code>[ty, tx]</code>，转置读取的逻辑坐标为 <code>[tx, ty]</code>。</p>
+<pre><code class="language-cpp">if (r0 + ty &lt; rows &amp;&amp; c0 + tx &lt; cols)
+    tile[ty][tx ^ ty] =
+        x[(r0 + ty) * cols + c0 + tx];
+__syncthreads();
+if (c0 + ty &lt; cols &amp;&amp; r0 + tx &lt; rows)
+    out[(c0 + ty) * rows + r0 + tx] =
+        tile[tx][ty ^ tx];
+</code></pre>
+<p>跟踪前面的逻辑位置 <code>[2, 5]</code>。线程 (5, 2) 写入 <code>tile[2][5 ^ 2]</code>，线程 (2, 5) 也从 <code>tile[2][5 ^ 2]</code> 读取。两次都访问 <code>tile[2][7]</code>。若只改写入端，读取端就会取错元素。</p>
+<p>与 <code>tile[16][17]</code> 相比，这种写法每块少用 64 字节共享内存，需要额外计算异或下标。这里行列号都在 0～15，异或后仍在范围内。换成其他块形状时，要重新检查下标范围。</p>
+<p>上表的轮数只适用于四个 Bank 的示例。换成 FP16 时，一个对齐的 4 字节字能放两个元素，元素偏移和字偏移就不同了。实际冲突要按硬件的 Bank 映射、指令访问宽度和同一轮参与的线程重新计算。</p><script defer src="trace.js"></script></main></body></html>
