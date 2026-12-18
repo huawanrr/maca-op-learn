@@ -62,6 +62,41 @@ y_1 &amp;\approx 0.5\times2.924 + 0.5\times2.193 \\
 <figure data-lesson="combine" id="fig-combine"></figure>
 
 <p>“微”取第 1、2 行，按 0.731 和 0.269 合并，放回原来的第 0 个位置。“风”的 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">[</mo><mn>2.924</mn><mo separator="true">,</mo><mn>2.559</mn><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">[2.924,2.559]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord">2.924</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">2.559</span><span class="mclose">]</span></span></span></span> 放回第 1 个位置。<strong>输入有两行，按专家分组时有四行，合并后又回到两行。</strong> 后续网络仍可以按词元顺序读取结果。</p>
+<h3 id="challenge">挑战杯初赛与 L2 的计算范围</h3>
+<p>2026 年，沐曦在“挑战杯”平台发布了大模型推理算子优化赛题（<code>XH-202608</code>）。初赛要求用 TileLang 优化 <strong>Fused MoE GEMM</strong>。用“风”来对照，赛题的输入已经按专家分组，也已经给出了两条路径的权重，内核无需再选专家。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>计算阶段</th>
+<th>“风”的数据</th>
+<th>对应内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>选专家</td>
+<td>E0、E2 各占一半</td>
+<td>第 07 章</td>
+</tr>
+<tr>
+<td>分组投影</td>
+<td>上投影得到 2 和 3</td>
+<td>第 08 章</td>
+</tr>
+<tr>
+<td>专家计算</td>
+<td>两条加权结果</td>
+<td>初赛与第 09 题</td>
+</tr>
+<tr>
+<td>结果合并</td>
+<td>两条结果相加</td>
+<td>后续算子</td>
+</tr>
+</tbody>
+</table></div>
+<p>第 08 章把上投影单独拆出来练习。L2 第 09 题直接从分组后的输入开始，用 MACA C++ 完成门控投影、上投影、激活、下投影和路由加权。两题可以独立实现。</p>
+<p><strong>按原词元求和留给后续算子。</strong> 夏令营候选课题 <code>moe_reduce_fused</code> 也涉及按词元收集和加权归约。对照两种实现时，先确定路由权重在哪一步相乘，避免重复加权。</p>
 <h3>融合的边界</h3>
 <p>分开执行时，上投影和门控投影各自读一次输入，分别把 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi></mrow><annotation encoding="application/x-tex">u</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal">u</span></span></span></span> 和 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>g</mi></mrow><annotation encoding="application/x-tex">g</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">g</span></span></span></span> 写到全局内存。激活阶段再读回这两份结果。若同一组线程一起算两个点积，就可以复用同一个输入值，并让激活直接使用寄存器里的结果。</p>
 <p>例如对“风”在 E2 的那一行，读到第一个分量 2，就分别乘以上投影权重 1 和门控权重 0.5。读到第二个分量 1，再分别乘以 1 和 0。循环结束后仍得到 <span class="math-tail"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi><mo>=</mo><mn>3</mn></mrow><annotation encoding="application/x-tex">u=3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal">u</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">3</span></span></span></span>、</span><span class="math-tail"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>g</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">g=1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">g</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span>。</span></p>
@@ -78,6 +113,38 @@ float h = (g / (1.f + expf(-g))) * u;
 
 <p>继续融合下投影时，还要考虑 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi></mrow><annotation encoding="application/x-tex">h</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span></span></span></span> 的使用范围。假设下投影产生 2048 列，每个块负责 128 列，那么同一行会有 16 个块用到完整的 <span class="math-tail"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi></mrow><annotation encoding="application/x-tex">h</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span></span></span></span>。</span>如果各块都从输入开始计算，前两次投影就会重复 16 次。</p>
 <p>可以让一个块算完一整行，把 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi></mrow><annotation encoding="application/x-tex">h</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span></span></span></span> 留在共享内存里。也可以先生成一次 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi></mrow><annotation encoding="application/x-tex">h</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span></span></span></span> 写回显存，再用第二个内核并行计算 16 个列块。前者减少读写，后者允许更多块同时处理这一行。两种方案的取舍取决于中间宽度、可用的片上空间和输入行数。</p>
+<h3 id="tail-blocks">一次赛题优化中的尾块取舍</h3>
+<p>第 08 章把两组输入从 32、32 行改成 33、31 行时，多出了一个只有 1 行有效的块。初赛中也遇到了同类问题。假设一位专家收到 160 行，按每块 128 行计算，第二块只有 32 行有效。</p>
+<p>参赛实现为有效行数不超过 64 的尾块准备了一条专用计算路径。对上例而言，改用 64 行的块，空算的行数从 96 降到 32，代价是额外启动两次内核。下面是在沐曦 C500 上，三种输入配置各自开启这项优化前后的耗时变化。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th style="text-align: right;">专家数</th>
+<th style="text-align: right;">补齐后的 128 行块数</th>
+<th style="text-align: right;">开启后耗时</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">16</td>
+<td style="text-align: right;">24</td>
+<td style="text-align: right;">增加 19.5%</td>
+</tr>
+<tr>
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">48</td>
+<td style="text-align: right;">增加 4.7%</td>
+</tr>
+<tr>
+<td style="text-align: right;">64</td>
+<td style="text-align: right;">96</td>
+<td style="text-align: right;">减少 2.2%</td>
+</tr>
+</tbody>
+</table></div>
+<p>三组配置中，只有第三组节省的计算时间抵消了额外的启动开销。最终版本只对这一组启用分流。三组的矩阵宽度也有差异，不能只凭专家数推断其他形状的收益。</p>
+<p>数据来自《融合 MoE 算子的 TileLang 实现与优化》技术报告 §3.6 和答辩材料第 11 页，记录的是参赛时在 C500 上的实测变化。L2 教学版使用不同的输入规模和线程分工，耗时需要在对应设备上重新测量。</p>
+<p><strong>回到 L2 的 MACA C++ 实现</strong>，每个线程块只负责一行。它可以先判断这行是否有效，填充行直接清零并返回。在动手缩小矩阵块之前，先确定当前内核是否真的在为空行做乘加。</p>
 <details class="implementation">
 <summary>MACA 实现 · 填充行寻址、并行点积与下投影</summary>
 <h3>同一条路径的两个行号</h3>
@@ -136,7 +203,8 @@ int raw = group_offsets[e] + local;
 float alpha =
     __half2float(routed_expert_weights[raw]);
 </code></pre>
-<p>这里线程块只有 x、y 两个维度，<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi></mrow><annotation encoding="application/x-tex">H</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0813em;">H</span></span></span></span> 为输入和输出宽度。整块线程对行是否有效的判断一致。第 258 行已经是填充行，清零后整块退出，避免越界读取路由权重。</p>
+<p>这里线程块只有 x、y 两个维度，<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi></mrow><annotation encoding="application/x-tex">H</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0813em;">H</span></span></span></span> 为输入和输出宽度。整块线程对行是否有效的判断一致。第 258 行已经是填充行，整块都可以跳过权重读取。</p>
+<p>迁移参赛代码时还要核对输出约定。参赛版本要求保留填充行原值，因此直接跳过写入。L2 教学版要求填充行输出为零，所以这里先清零再返回。</p>
 <h3 id="reuse">两个点积的线程分工</h3>
 <p>对一条有效路径，设输入宽度为 <span class="math-tail"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi></mrow><annotation encoding="application/x-tex">H</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0813em;">H</span></span></span></span>，</span>中间宽度为 <span class="math-tail"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>D</mi></mrow><annotation encoding="application/x-tex">D</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span></span></span></span>，</span>当前专家的三组权重分别为 <span class="math-tail"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>G</mi><mo separator="true">,</mo><mi>U</mi><mo separator="true">,</mo><mi>V</mi></mrow><annotation encoding="application/x-tex">G,U,V</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">G</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">U</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.2222em;">V</span></span></span></span>。</span>下式中的 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi></mrow><annotation encoding="application/x-tex">t</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span></span></span></span> 是中间通道，<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>j</mi></mrow><annotation encoding="application/x-tex">j</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.854em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0572em;">j</span></span></span></span> 是输出通道，<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>α</mi></mrow><annotation encoding="application/x-tex">\alpha</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span></span></span></span> 是当前路径的路由权重。</p>
 <div class="equation"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mtable rowspacing="0.25em" columnalign="right left" columnspacing="0em"><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><msub><mi>g</mi><mi>t</mi></msub></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><munderover><mo>∑</mo><mrow><mi>p</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>H</mi><mo>−</mo><mn>1</mn></mrow></munderover><msub><mi>x</mi><mi>p</mi></msub><mtext> </mtext><msub><mi>G</mi><mrow><mi>t</mi><mo separator="true">,</mo><mi>p</mi></mrow></msub></mrow></mstyle></mtd></mtr><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><msub><mi>u</mi><mi>t</mi></msub></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><munderover><mo>∑</mo><mrow><mi>p</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>H</mi><mo>−</mo><mn>1</mn></mrow></munderover><msub><mi>x</mi><mi>p</mi></msub><mtext> </mtext><msub><mi>U</mi><mrow><mi>t</mi><mo separator="true">,</mo><mi>p</mi></mrow></msub></mrow></mstyle></mtd></mtr><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><msub><mi>h</mi><mi>t</mi></msub></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mi mathvariant="normal">SiLU</mi><mo>⁡</mo><mo stretchy="false">(</mo><msub><mi>g</mi><mi>t</mi></msub><mo stretchy="false">)</mo><mtext> </mtext><msub><mi>u</mi><mi>t</mi></msub></mrow></mstyle></mtd></mtr><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><msub><mi>z</mi><mi>j</mi></msub></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mi>α</mi><munderover><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>D</mi><mo>−</mo><mn>1</mn></mrow></munderover><msub><mi>h</mi><mi>t</mi></msub><mtext> </mtext><msub><mi>V</mi><mrow><mi>j</mi><mo separator="true">,</mo><mi>t</mi></mrow></msub></mrow></mstyle></mtd></mtr></mtable><annotation encoding="application/x-tex">\begin{aligned}
