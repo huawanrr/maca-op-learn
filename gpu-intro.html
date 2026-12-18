@@ -241,6 +241,31 @@ figure[data-model] figcaption { margin: .7em 0 0; color: #59686f; font-size: 13p
 .lab .finding{background:#f1f6f3;color:#23433e;line-height:1.8;padding:.65rem .95rem;font-size:.95rem}
 @media(prefers-reduced-motion:no-preference){.lab svg :is(rect,path,circle,text){transition:x .26s,y .26s,cx .26s,cy .26s,width .26s,d .26s,fill .26s,stroke .26s}}
 @media(max-width:520px){.lab .knobs>div{gap:.3rem}.lab button{min-width:34px;padding:3px 7px}.lab .knobs>div span{width:100%}.lab .finding{padding:.55rem .7rem}}
+
+.equation {
+  margin: 1.1em 0;
+  padding: .75em 1em;
+  border-left: 3px solid #32877c;
+  border-radius: 0 5px 5px 0;
+  background: #f1f8f6;
+  color: #164b44;
+  font: 1.12em/1.8 "Cambria Math", "STIX Two Math", "Times New Roman", "Songti SC", serif;
+  overflow-x: auto;
+  overflow-wrap: break-word;
+  font-variant-numeric: tabular-nums;
+}
+.equation > div + div { margin-top: .22em; }
+.equation sub, .equation sup {
+  font-size: .72em;
+  line-height: 0;
+  position: relative;
+  vertical-align: baseline;
+}
+.equation sup { top: -.45em; }
+.equation sub { bottom: -.25em; }
+@media (max-width: 560px) {
+  .equation { padding: .6em .7em; font-size: 1em; }
+}
 </style></head>
 <body><main class="reading"><article id="00"><p class="tag">A1　/　GPU 架构</p><h1>模型里的一次加法，怎样交给 GPU？</h1><p>在语言模型里，一个词元（模型处理文本的基本单位）可以用一组数表示。这组数经过一层计算后，模型常常还会把原来的数加回来。把原输入绕过中间计算、直接加到计算结果上的做法叫<strong>残差连接</strong>。</p>
 <p>为了看清最后几个位置怎样分配给线程，我们用一组长度为 515 的数据做示例。把原输入记作 B，经过这一层计算得到的结果记作 A。两路数据在加法处汇合，得到 C。我们把计算画成节点，用连线表示数据流向，这样的图就叫<strong>计算图</strong>。</p>

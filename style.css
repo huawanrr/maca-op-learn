@@ -240,3 +240,28 @@ figure[data-model] figcaption { margin: .7em 0 0; color: #59686f; font-size: 13p
 .lab .finding{background:#f1f6f3;color:#23433e;line-height:1.8;padding:.65rem .95rem;font-size:.95rem}
 @media(prefers-reduced-motion:no-preference){.lab svg :is(rect,path,circle,text){transition:x .26s,y .26s,cx .26s,cy .26s,width .26s,d .26s,fill .26s,stroke .26s}}
 @media(max-width:520px){.lab .knobs>div{gap:.3rem}.lab button{min-width:34px;padding:3px 7px}.lab .knobs>div span{width:100%}.lab .finding{padding:.55rem .7rem}}
+
+.equation {
+  margin: 1.1em 0;
+  padding: .75em 1em;
+  border-left: 3px solid #32877c;
+  border-radius: 0 5px 5px 0;
+  background: #f1f8f6;
+  color: #164b44;
+  font: 1.12em/1.8 "Cambria Math", "STIX Two Math", "Times New Roman", "Songti SC", serif;
+  overflow-x: auto;
+  overflow-wrap: break-word;
+  font-variant-numeric: tabular-nums;
+}
+.equation > div + div { margin-top: .22em; }
+.equation sub, .equation sup {
+  font-size: .72em;
+  line-height: 0;
+  position: relative;
+  vertical-align: baseline;
+}
+.equation sup { top: -.45em; }
+.equation sub { bottom: -.25em; }
+@media (max-width: 560px) {
+  .equation { padding: .6em .7em; font-size: 1em; }
+}
