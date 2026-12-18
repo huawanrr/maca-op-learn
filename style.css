@@ -208,9 +208,9 @@ td:first-child small{white-space:nowrap;color:#46655f;font-size:.87em}
 }
 @media print{.toc,.bookbar{display:none}.spread{display:block;width:100%}}
 
-.book article[id="04"] > .scroll:first-of-type td:not(:first-child){font-variant-numeric:tabular-nums;text-align:center}
-.book article[id="04"] > .scroll:first-of-type th:not(:first-child){text-align:center;background:#e5efed;color:#225b55}
-.book article[id="04"] > .scroll:first-of-type td:first-child{background:#f6eee1;color:#814c27;font-weight:600}
+.book article[id="04"] > .scroll:nth-of-type(3) td:not(:first-child){font-variant-numeric:tabular-nums;text-align:center}
+.book article[id="04"] > .scroll:nth-of-type(3) th:not(:first-child){text-align:center;background:#e5efed;color:#225b55}
+.book article[id="04"] > .scroll:nth-of-type(3) td:first-child{background:#f6eee1;color:#814c27;font-weight:600}
 
 figure[data-model] {
   margin: 1.7em 0 2em;
@@ -310,4 +310,66 @@ figure[data-model] figcaption { margin: .7em 0 0; color: #59686f; font-size: 13p
 }
 @media (max-width: 560px) {
   .equation { margin: 1.1em 0; padding: .9em .25em; }
+}
+
+.reading .operator .tag {
+  color: var(--accent);
+  font: 600 14px/1.6 system-ui, sans-serif;
+  letter-spacing: .08em;
+  margin: 0 0 10px;
+}
+.reading .operator h1 {
+  color: #122737;
+  font-family: "Source Han Serif SC","Noto Serif SC","Songti SC",SimSun,serif;
+  line-height: 1.35;
+  letter-spacing: .01em;
+  margin: 0 0 15px;
+  text-wrap: initial;
+}
+.reading .operator h1 span {
+  display: inline-block;
+  color: #355963;
+  margin-left: .16em;
+  font: 500 .72em/1.4 system-ui,sans-serif;
+  letter-spacing: -.012em;
+  white-space: nowrap;
+}
+.reading .operator h1 + p {font-size:1.04em;line-height:1.9;color:#405564;margin-bottom:0}
+.reading .operator h2, .reading .operator h3 {
+  color:#172e3e;
+  line-height:1.5;
+  text-wrap:initial;
+  scroll-margin-top:82px;
+  break-after:avoid;
+}
+.reading .operator h2 {
+  font-size:1.42em;
+  letter-spacing:.02em;
+  margin:1.85em 0 .63em;
+  border-top:1px solid var(--rule);
+  padding-top:1.07em;
+}
+.reading .operator h2:first-of-type {margin-top:1.08em}
+.reading .operator h3 {
+  margin:1.7em 0 .6em;
+  font-size:1.12em;
+  font-weight:650;
+}
+.reading .operator h2+h3 {margin-top:.9em}
+.operator .section-idx {color:#006e62;font-size:.96em;font-weight:600;font-variant-numeric:tabular-nums;margin-right:.16em}
+.operator h3 .section-idx {font-weight:500;font-size:.93em}
+.reading .operator h2:last-of-type {color:#095750}
+@media(max-width:600px) {
+  .reading .operator h1 {font-family:inherit;font-size:1.72em}
+  .reading .operator h1 span{font-size:.65em;margin-left:.1em}
+  .reading .operator h2{font-size:1.3em;margin-top:1.55em}
+  .reading .operator h3{font-size:1.085em}
+  .reading .operator h1 + p{font-size:1em}
+  .reading .operator pre {font-size:13px;overflow-wrap:anywhere;white-space:pre-wrap}
+}
+.book article.operator {padding-top:32px}
+@media(max-width:600px){
+  .book article+article.operator {margin-top:45px;padding-top:24px}
+  .reading .operator h2:first-of-type{padding-top:.8em}
+  .reading .operator h2+h3{margin-top:.55em}
 }
