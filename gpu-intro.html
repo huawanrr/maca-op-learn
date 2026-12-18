@@ -137,6 +137,22 @@ td:first-child small{white-space:nowrap;color:#46655f;font-size:.87em}
 .book aside details{margin:0}
 .book aside summary{font-weight:600;font-size:1em;color:#183d39}
 .book aside ul{padding-left:1.4em;margin:.45em 0 0}
+.reading details.implementation {
+  margin: 1.7em 0;
+  padding: 0 .2em;
+  border-block: 1px solid #cddfd9;
+}
+.reading .implementation > summary {
+  color: #00685e;
+  padding: .85em 0;
+  font-size: .96em;
+  font-weight: 600;
+  line-height: 1.65;
+}
+.reading .implementation > summary:hover {color:#123332}
+.reading .implementation[open] > summary {margin-bottom:.45em}
+.reading .implementation > summary + h3 {margin-top:.75em}
+.reading .implementation[open] {padding-bottom:.45em}
 .book .reading .tag{font:600 14px/1.6 system-ui;color:var(--accent);letter-spacing:.10em;margin:0 0 10px}
 .book .reading h1{font:700 clamp(27px,3vw,37px)/1.4 "Source Han Serif SC","Noto Serif SC","Songti SC",SimSun,serif;letter-spacing:.015em;margin:0 0 20px;color:#122737}
 .reading h1+p:not(.tag){font-size:1.08em;color:#485967;line-height:1.85;margin:0 0 25px}
@@ -159,7 +175,8 @@ td:first-child small{white-space:nowrap;color:#46655f;font-size:.87em}
 .spread,.book .offnav{width:90%}
 .book .reading{font-size:16px;line-height:1.88;overflow-wrap:anywhere}
 .book .reading th,.book .reading td{font-size:14px;padding:7px 6px}
-.book article[id="08"] .scroll:first-of-type :is(th,td){min-width:0;padding-inline:4px}
+.reading :is(article[id="07"],article[id="08"],article[id="09"]) :is(th,td),
+.reading:has(>#fig-07,>#fig-08,>#fig-09) :is(th,td){min-width:0;padding-inline:5px}
 .book .reading pre{font-size:13px;padding:14px}
 .book .reading h3{font-size:1.2em;margin-top:1.6em}
 .book .reading h1{font-family:inherit}

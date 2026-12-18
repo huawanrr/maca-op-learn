@@ -2,6 +2,42 @@
   const teal='#006e62', rust='#ac501f', ink='#183d39', grey='#526962', pale='#e3f2eb', sand='#fbe9d3'
   const seq=n=>Array.from({length:n},(_,i)=>i)
   const fmt=x=>Number(x.toFixed(3))
+  function moeExample() {
+    const tokens=[{name:'微',x:[1,2]},{name:'风',x:[2,1]}]
+    const router=[[2,-1,1],[-1,2,0],[2,0,0],[1,0,-1]]
+    const byToken=tokens.flatMap((token,i)=>{
+      const scores=router.map(([a,b,bias])=>a*token.x[0]+b*token.x[1]+bias)
+      token.scores=scores
+      const ids=seq(scores.length).sort((a,b)=>scores[b]-scores[a]||a-b).slice(0,2)
+      const mass=ids.map(e=>Math.exp(scores[e]-scores[ids[0]]))
+      const total=mass[0]+mass[1]
+      token.routes=ids.map((e,j)=>({token:i,e,w:mass[j]/total}))
+      return token.routes
+    })
+    const grouped=byToken.slice().sort((a,b)=>a.e-b.e)
+    const sizes=seq(router.length).map(e=>grouped.filter(r=>r.e===e).length)
+    const offsets=[0],starts=[0],groups=[]
+    sizes.forEach((count,e)=>{
+      offsets.push(offsets[e]+count)
+      const blocks=Math.ceil(count/128)
+      starts.push(starts[e]+blocks*128)
+      for(let k=0;k<blocks;k++) groups.push(e)
+    })
+    const x=tokens[1].x
+    const projections={
+      0:{gate:[0,1],up:[1,0],down:[1,2]},
+      2:{gate:[0.5,0],up:[1,1],down:[2,1]}
+    }
+    const dot=v=>v[0]*x[0]+v[1]*x[1]
+    tokens[1].routes.forEach(route=>{
+      const {gate,up,down}=projections[route.e]
+      const g=dot(gate), h=g/(1+Math.exp(-g))*dot(up)
+      route.result=down.map(d=>d*h)
+    })
+    return {tokens,byToken,grouped,sizes,offsets,starts,groups}
+  }
+  const moe=document.querySelector('#fig-07, #fig-08, #fig-09, #fig-combine') && moeExample()
+
   function diagram(fig) {
     const id=fig.dataset.lesson
     fig.classList.add('lab')
@@ -259,7 +295,7 @@
       })
     }
     if(id==='merge'){
-      choose('每个线程保留',['第 1 名','前 2 名'])
+      choose('每个线程保留',['第 1 名','前 2 名'],1)
       init('局部候选数量对全局前两名的影响',213,all=>{
         const winners=all?[0,1]:[0,2]
         const x=[64,173,287,396]
@@ -288,7 +324,7 @@
           seq(64).forEach(i=>box(10+6.7*i+(i>=32?18:0),y,5.5,31,i<s?teal:i<blocks[e]*32?sand:'#eef1ef'))
         })
         label(230,193,'有效行占比   64 / '+total*32+' = '+Number((200/total).toFixed(1))+'%',teal)
-        return '每块最多算同一专家的 32 行。绿色是有效行，橙色是已分配块里的 '+(total*32-64)+' 个空位，灰色没有分配。把 33 调回 32，看看哪些空位消失了。'
+        return 'E0 需要 '+blocks[0]+' 个块，E1 需要 '+blocks[1]+' 个块。绿色表示有效行，灰色表示未分配。'+(total===2?'所有已分配的块都刚好装满。':'橙色表示两个尾块中的 '+(total*32-64)+' 个空位。')
       })
     }
     if(id==='fusion'){
@@ -308,7 +344,7 @@
         box(417,87,78,108,teal)
         label(417,87,'激活','white')
         label(230,179,(fused?'中间读写量   '+kib*4+' KiB → 0 KiB':'中间结果的全局读写量   '+kib*4+' KiB'),c)
-        return fused?'同一组线程算出两个值就能直接做 SiLU 和乘法，省掉 '+kib*4+' KiB 的中间读写。输入、权重和最终输出仍要读写。':'一个词元产生两条 FP32 向量，各占 '+kib+' KiB。每条都写一次、读一次，一共 2 × 2 × '+kib+' = '+4*kib+' KiB。'
+        return fused?'同一组线程算出两个值就能直接做 SiLU 和乘法，省掉 '+kib*4+' KiB 的中间读写。输入、权重和最终输出仍要读写。':'一条专家路径产生两条 FP32 向量，各占 '+kib+' KiB。每条都写一次、读一次，一共 2 × 2 × '+kib+' = '+4*kib+' KiB。'
       })
     }
     if(id==='01'){
@@ -467,82 +503,126 @@
     }
 
     if(id==='07'){
-      range('词元 0 给专家 0 的分数',0,5,1)
-      init('专家同分时的选择顺序',224,s=>{
-        const scores=[s,3,2,0]
-        const order=seq(4).sort((a,b)=>scores[b]-scores[a]||a-b)
-        const [a,b]=order, p=1/(1+Math.exp(scores[b]-scores[a]))
-        label(6,16,'原始分数',grey,'start')
-        label(202,16,'按分数排',grey)
-        label(454,16,'前两名的权重',grey,'end')
-        scores.forEach((v,i)=>{
-          const rank=order.indexOf(i), y=56+i*45, to=56+rank*45
-          const c=rank===0?teal:rank===1?rust:grey
-          mark('path',{d:'M112 '+y+' C145 '+y+' 135 '+to+' 163 '+to,stroke:rank<2?c:'#cdd9d5','stroke-width':rank<2?3:1,fill:'none'})
-          label(5,y,'专家 '+i,c,'start')
-          cell(88,y,38,v,i===0?sand:'#eff3f1',c)
-          cell(211,to,94,'专家 '+i,rank===0?pale:rank===1?sand:'#eff3f1',c)
+      choose('输入词元',['微','风'],1)
+      init('一行特征进入两个专家，再合成一行',226,t=>{
+        const token=moe.tokens[t]
+        const y=e=>56+e*46
+        const colors=[teal,rust]
+        ;[[51,'输入'],[200,'专家与分数'],[315,'权重'],[415,'输出']].forEach(([x,v])=>label(x,14,v,grey))
+        const paths=token.routes.map(({e},i)=>{
+          const v=y(e)
+          const d='M96 125 C123 125 106 '+v+' 140 '+v+' H349 C377 '+v+' 348 125 374 125'
+          mark('path',{d,stroke:colors[i],'stroke-width':2.4,fill:'none'})
+          return d
         })
-        ;[p,1-p].forEach((v,i)=>{
-          const y=56+i*45,c=i?rust:teal
-          box(271+60*v,y,120*v,17,c)
-          label(454,y,v.toFixed(3),c,'end')
+        token.scores.forEach((s,e)=>{
+          const rank=token.routes.findIndex(r=>r.e===e)
+          cell(200,y(e),120,'E'+e+'   ·   '+s+' 分',rank<0?'#edf0ef':rank?sand:pale,rank<0?grey:colors[rank])
         })
-        label(451,168,'落选的专家',grey,'end')
-        label(451,195,'不参与归一化',grey,'end')
-        return (s===2?'专家 0 和 2 同为 2 分。编号 0 更小，挤掉了专家 2。':s===3?'专家 0 和 1 并列第一，按编号排列，各占一半。':s<2?'专家 0 没进前两名。只要它仍落选，前两名的权重就不变。':'专家 0 超过了专家 1。两人的分差越大，第一名的权重越高。')+' 只对 ['+scores[a]+', '+scores[b]+'] 做 Softmax。'
+        token.routes.forEach(({e,w},i)=>cell(313,y(e),80,w.toFixed(3),colors[i],'white'))
+        cell(51,125,90,'['+token.x.join(', ')+']',ink,'white')
+        cell(414,125,80,'相加',ink,'white')
+        label(51,87,'“'+token.name+'”',teal)
+        label(414,166,'一行',grey)
+        paths.forEach((d,i)=>transfer(d,colors[i]))
+        return '“'+token.name+'”的整行输入同时交给 '+token.routes.map(r=>'E'+r.e).join(' 和 ')+'。'+(t?'两条路径分数相同，各占一半。':'E1 的分数比 E2 高 1，合并时 E1 的结果占约 73.1%。')
       })
     }
     if(id==='08'){
-      choose('追踪哪一行',['词元 0','词元 1'])
-      range('词元 0 的第一个数',0,5,1)
-      init('词元与专家输出行的对应关系',242,(t,v)=>{
-        const x=[[1,2],[2,1]], expert=[0,1,2,2], source=[1,0,0,1], w=[0.5,0.731,0.269,0.5]
-        x[0][0]=v
-        const result=source.map((s,i)=>[x[s][0],x[s][1],x[s][0]+x[s][1]][expert[i]])
-        label(5,16,'原词元',grey,'start')
-        label(200,16,'分组行',grey)
-        label(307,16,'专家 × 输入',grey)
-        label(420,16,'结果',grey)
-        const chosen=[]
-        source.forEach((s,i)=>{
-          const y=60+i*48, active=t===s, c=active?teal:'#bacbc5'
-          if(active) chosen.push(i)
-          mark('path',{d:'M95 '+(86+96*s)+' C135 '+(86+96*s)+' 132 '+y+' 178 '+y,stroke:c,'stroke-width':active?3:1,fill:'none'})
-          cell(200,y,40,i,active?pale:'#eef2f1')
-          label(307,y,'E'+expert[i]+' × ['+x[s].join(', ')+']',active?ink:grey)
-          cell(420,y,52,result[i],active?sand:'#eef2f1',active?rust:grey)
+      choose('跟踪词元',['微','风'],1)
+      choose('行的顺序',['按词元','按专家'],1)
+      init('分发 · 每条路径保留自己的词元和权重',236,(t,sorted)=>{
+        const rows=sorted?moe.grouped:moe.byToken
+        ;[[48,'原输入'],[178,'行号'],[251,'专家'],[329,'特征'],[419,'权重']].forEach(([x,v])=>label(x,14,v,grey))
+        const moving=[]
+        moe.byToken.forEach(route=>{
+          const {token,e,w}=route, row=rows.indexOf(route), lit=token===t
+          const y=55+row*49, v=80+token*98
+          const path=mark('path',{d:'M93 '+v+' C132 '+v+' 117 '+y+' 151 '+y,stroke:lit?teal:'#cdd9d5','stroke-width':lit?2.6:1.5,fill:'none'})
+          if(lit) moving.push(path)
+          cell(178,y,52,row,lit?teal:'#eef2f1',lit?'white':grey)
+          cell(251,y,58,'E'+e,lit?pale:'#eef2f1',lit?ink:grey)
+          cell(329,y,87,'['+moe.tokens[token].x.join(', ')+']',lit?pale:'#eef2f1',lit?ink:grey)
+          cell(419,y,74,w.toFixed(3),lit?sand:'#eef2f1',lit?rust:grey)
         })
-        x.forEach((row,i)=>{
-          label(49,48+96*i,'词元 '+i,t===i?teal:grey)
-          cell(49,86+96*i,92,'['+row.join(', ')+']',t===i?pale:'#eef2f1')
+        moe.tokens.forEach(({x,name},i)=>{
+          label(48,49+98*i,'“'+name+'”',i===t?teal:grey)
+          cell(48,80+98*i,90,'['+x.join(', ')+']',i===t?pale:'#eef2f1',i===t?ink:grey)
         })
-        const [a,b]=chosen
-        return 'E0 取第一个数，E1 取第二个数，E2 把两数相加。词元 '+t+' 的结果在第 '+a+'、'+b+' 行。后续按路由权重合并，得到 '+w[a]+' × '+result[a]+' + '+w[b]+' × '+result[b]+' = '+fmt(w[a]*result[a]+w[b]*result[b])+'。'
+        moving.forEach(p=>transfer(p.getAttribute('d'),teal))
+        const selected=moe.tokens[t].routes.map(route=>rows.indexOf(route))
+        return '“'+moe.tokens[t].name+'”在第 '+selected.join('、')+' 行。'+(sorted?'E2 的两行现已相邻，可以一起计算。两条路由的权重仍各自跟随原来的词元。':'同一词元的两条路径相邻。E2 收到的两行分别在第 1 和第 3 行。')
+      })
+    }
+    if(id==='combine'){
+      range('E0 的路由权重',0,1,0.5,0.05)
+      init('合并 · 调整两条路径所占的比例',228,w=>{
+        const alpha=[w,1-w]
+        const values=moe.tokens[1].routes.map(r=>r.result)
+        const result=[0,0]
+        const vector=pair=>'['+pair.map(v=>v.toFixed(3)).join(', ')+']'
+        label(120,16,'专家输出',grey)
+        label(239,16,'权重',grey)
+        label(371,16,'加权结果',grey)
+        values.forEach((pair,i)=>{
+          const y=58+i*50, c=i?rust:teal, weight=alpha[i]
+          const contribution=pair.map((value,j)=>{
+            result[j]+=value*weight
+            return value*weight
+          })
+          label(22,y,i?'E2':'E0',c)
+          cell(117,y,152,vector(pair),i?sand:pale,c)
+          label(239,y,'× '+weight.toFixed(2),c)
+          cell(371,y,160,vector(contribution),i?sand:pale,c)
+        })
+        line(11,142,449,142,'#c7d8d3',1.5)
+        label(10,177,'“风”的输出',ink,'start')
+        box(195,177,134,12,rust)
+        box(128+67*w,177,134*w,12,teal)
+        cell(371,177,160,vector(result),ink,'white')
+        return (w===0.5?'原始路由中两条路径各占一半。':'固定两个专家的输出，只改变合并比例。')+'第一个分量为 '+w.toFixed(2)+' × '+values[0][0].toFixed(3)+' + '+(1-w).toFixed(2)+' × '+values[1][0].toFixed(3)+' ≈ '+result[0].toFixed(3)+'。'
       })
     }
     if(id==='09'){
-      const rows=[0,128,256,257,258]
-      choose('补齐后的行号',rows,3)
-      init('填充行号与路由权重下标',258,j=>{
-        const row=rows[j], e=Math.floor(row/128), local=row%128, valid=local<[1,1,2][e], raw=e+local
+      const {offsets,starts,groups,sizes,grouped}=moe
+      const rows=grouped.map(({e},i)=>starts[e]+i-offsets[e])
+      rows.push(rows[rows.length-1]+1)
+      const expertOf=row=>groups[Math.floor(row/128)]
+      choose('填充后的行号',rows,3)
+      init('同一条路径在输入和权重表中的位置',260,j=>{
+        const row=rows[j],e=expertOf(row),local=row-starts[e]
+        const valid=local<sizes[e],raw=valid?offsets[e]+local:-1
         label(69,17,'输入 / 输出行',grey)
         label(225,17,'组内位置',grey)
-        label(390,17,'紧凑权重表',grey)
+        label(390,17,'路由权重表',grey)
         const y=58+j*43, to=58+raw*43
         line(129,y,171,142,teal,3)
         line(279,142,327,to,valid?rust:'transparent',3)
-        rows.forEach((r,i)=>cell(69,58+i*43,118,r+' · '+(i===4?'填充':'E'+Math.floor(r/128)),i===j?teal:'#eff3f1',i===j?'white':grey))
+        rows.forEach((r,i)=>{
+          const id=expertOf(r),active=r-starts[id]<sizes[id]
+          cell(69,58+i*43,118,r+' · '+(active?'E'+id:'填充'),i===j?teal:'#eff3f1',i===j?'white':grey)
+        })
         label(225,94,'专家 '+e,teal)
-        cell(225,142,108,row+' − '+128*e,pale)
+        cell(225,142,108,row+' − '+starts[e],pale)
         label(225,187,'= '+local,teal)
-        ;[0.5,0.731,0.269,0.5].forEach((v,i)=>cell(390,58+i*43,122,'['+i+']   '+v,valid&&raw===i?sand:'#eff3f1',valid&&raw===i?rust:grey))
+        grouped.forEach(({w},i)=>cell(390,58+i*43,122,'['+i+']   '+w.toFixed(3),raw===i?sand:'#eff3f1',raw===i?rust:grey))
         label(390,230,valid?'':'跳过读取',rust)
-        return valid?'专家 '+e+' 在权重表里从下标 '+e+' 开始。加上组内位置 '+local+'，读取权重 ['+raw+']，结果仍写回第 '+row+' 行。':'专家 2 只有两行数据，组内位置只有 0 和 1。位置 2 已经越界。直接把输出第 258 行写成 0，不读权重表。'
+        return valid?'“'+moe.tokens[grouped[raw].token].name+'”走 E'+e+' 这条路径。权重下标为 '+offsets[e]+' + '+local+' = '+raw+'，结果写回第 '+row+' 行。':'E'+e+' 只有 '+sizes[e]+' 行有效数据。组内下标 '+local+' 已越界，先清零输出第 '+row+' 行，不读权重表。'
       })
     }
   }
   document.querySelectorAll('figure[data-lesson]').forEach(diagram)
+  function revealImplementation(){
+    if(location.hash!=='#reuse') return
+    const anchor=document.getElementById('reuse')
+    const panel=anchor?.closest('details')
+    if(panel){
+      panel.open=true
+      anchor.scrollIntoView()
+    }
+  }
+  addEventListener('hashchange',revealImplementation)
+  revealImplementation()
 })()
 ;(function () {
   function roof(plot) {
