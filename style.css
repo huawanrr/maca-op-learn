@@ -156,7 +156,11 @@ td:first-child small{white-space:nowrap;color:#46655f;font-size:.87em}
 .toc a[aria-current] span{color:inherit}
 .book .reading{width:100%;min-width:0;max-width:none;margin:0;padding:44px 0 90px;font-size:17px;line-height:1.95;letter-spacing:.01em}
 .book .reading article,.book aside,.book #reuse{scroll-margin-top:92px}
-.book article+article,.book aside{border-top:1px solid var(--rule);margin-top:70px;padding-top:44px;scroll-margin-top:60px}
+.book article+article{border-top:1px solid var(--rule);margin-top:70px;padding-top:44px;scroll-margin-top:60px}
+.book aside{margin-top:40px;padding-top:20px}
+.book aside details{margin:0}
+.book aside summary{font-weight:600;font-size:1em;color:#183d39}
+.book aside ul{padding-left:1.4em;margin:.45em 0 0}
 .book .reading .tag{font:600 14px/1.6 system-ui;color:var(--accent);letter-spacing:.10em;margin:0 0 10px}
 .book .reading h1{font:700 clamp(27px,3vw,37px)/1.4 "Source Han Serif SC","Noto Serif SC","Songti SC",SimSun,serif;letter-spacing:.015em;margin:0 0 20px;color:#122737}
 .reading h1+p:not(.tag){font-size:1.08em;color:#485967;line-height:1.85;margin:0 0 25px}

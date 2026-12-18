@@ -157,7 +157,11 @@ td:first-child small{white-space:nowrap;color:#46655f;font-size:.87em}
 .toc a[aria-current] span{color:inherit}
 .book .reading{width:100%;min-width:0;max-width:none;margin:0;padding:44px 0 90px;font-size:17px;line-height:1.95;letter-spacing:.01em}
 .book .reading article,.book aside,.book #reuse{scroll-margin-top:92px}
-.book article+article,.book aside{border-top:1px solid var(--rule);margin-top:70px;padding-top:44px;scroll-margin-top:60px}
+.book article+article{border-top:1px solid var(--rule);margin-top:70px;padding-top:44px;scroll-margin-top:60px}
+.book aside{margin-top:40px;padding-top:20px}
+.book aside details{margin:0}
+.book aside summary{font-weight:600;font-size:1em;color:#183d39}
+.book aside ul{padding-left:1.4em;margin:.45em 0 0}
 .book .reading .tag{font:600 14px/1.6 system-ui;color:var(--accent);letter-spacing:.10em;margin:0 0 10px}
 .book .reading h1{font:700 clamp(27px,3vw,37px)/1.4 "Source Han Serif SC","Noto Serif SC","Songti SC",SimSun,serif;letter-spacing:.015em;margin:0 0 20px;color:#122737}
 .reading h1+p:not(.tag){font-size:1.08em;color:#485967;line-height:1.85;margin:0 0 25px}
@@ -293,8 +297,8 @@ figure[data-model] figcaption { margin: .7em 0 0; color: #59686f; font-size: 13p
 </style></head>
 <body class="book"><header class="bookbar"><nav class="offnav"><strong><b>MACA</b> 算子实操</strong><span class="edition">GPU 算子开发讲义</span>
 <select aria-label="章节目录" onchange="if(this.value) location.hash=this.value;this.selectedIndex=0">
-<option value="">章节目录</option><option value="00">A1 GPU 架构</option><option value="lanes">A2 执行模型</option><option value="memory">A3 存储层次</option><option value="tensor">A4 算子基础</option><option value="roof">A5 性能上限</option><option value="pipe">A6 执行流水线</option><option value="01">01 向量加法</option><option value="02">02 矩阵转置</option><option value="03">03 旋转位置编码</option><option value="04">04 矩阵乘法</option><option value="05">05 RMSNorm</option><option value="06">06 Softmax</option><option value="07">07 专家路由</option><option value="08">08 分组矩阵乘法</option><option value="09">09 融合专家计算</option><option value="appendix">附录</option></select></nav></header>
-<div class="spread"><div class="toc" role="navigation" aria-label="章节目录"><p>基础篇</p><a href="#00"><span>A1</span>GPU 架构</a><a href="#lanes"><span>A2</span>执行模型</a><a href="#memory"><span>A3</span>存储层次</a><a href="#tensor"><span>A4</span>算子基础</a><a href="#roof"><span>A5</span>性能上限</a><a href="#pipe"><span>A6</span>执行流水线</a><p>数据的读写</p><a href="#01"><span>01</span>向量加法</a><a href="#02"><span>02</span>矩阵转置</a><a href="#03"><span>03</span>旋转位置编码</a><p>乘法与归约</p><a href="#04"><span>04</span>矩阵乘法</a><a href="#05"><span>05</span>RMSNorm</a><a href="#06"><span>06</span>Softmax</a><p>混合专家</p><a href="#07"><span>07</span>专家路由</a><a href="#08"><span>08</span>分组矩阵乘法</a><a href="#09"><span>09</span>融合专家计算</a><a href="#appendix"><span>＋</span>附录</a></div>
+<option value="">章节目录</option><option value="00">A1 GPU 架构</option><option value="lanes">A2 执行模型</option><option value="memory">A3 存储层次</option><option value="tensor">A4 算子基础</option><option value="roof">A5 性能上限</option><option value="pipe">A6 执行流水线</option><option value="01">01 向量加法</option><option value="02">02 矩阵转置</option><option value="03">03 旋转位置编码</option><option value="04">04 矩阵乘法</option><option value="05">05 RMSNorm</option><option value="06">06 Softmax</option><option value="07">07 专家路由</option><option value="08">08 分组矩阵乘法</option><option value="09">09 融合专家计算</option><option value="appendix">沐曦参考资料</option></select></nav></header>
+<div class="spread"><div class="toc" role="navigation" aria-label="章节目录"><p>基础篇</p><a href="#00"><span>A1</span>GPU 架构</a><a href="#lanes"><span>A2</span>执行模型</a><a href="#memory"><span>A3</span>存储层次</a><a href="#tensor"><span>A4</span>算子基础</a><a href="#roof"><span>A5</span>性能上限</a><a href="#pipe"><span>A6</span>执行流水线</a><p>数据的读写</p><a href="#01"><span>01</span>向量加法</a><a href="#02"><span>02</span>矩阵转置</a><a href="#03"><span>03</span>旋转位置编码</a><p>乘法与归约</p><a href="#04"><span>04</span>矩阵乘法</a><a href="#05"><span>05</span>RMSNorm</a><a href="#06"><span>06</span>Softmax</a><p>混合专家</p><a href="#07"><span>07</span>专家路由</a><a href="#08"><span>08</span>分组矩阵乘法</a><a href="#09"><span>09</span>融合专家计算</a><a href="#appendix"><span>＋</span>沐曦参考资料</a></div>
 <main class="reading"><article id="00"><p class="tag">A1　/　GPU 架构</p><h1>GPU 的硬件组成</h1><p><strong>GPU（图形处理器）</strong> 是面向大规模并行计算的处理器。它包含大量执行单元，适合对多组数据同时执行相同的运算。这种计算方式称为<strong>数据并行</strong>。</p>
 <h3>计算层次</h3>
 <p><strong>GPU → 计算单元（AP）→ 执行单元</strong></p>
@@ -1876,19 +1880,7 @@ if (lane == 0)
 <p>如果让一个线程块算完整行，中间特征只算一次，还可以留在共享内存里。代价是这一行的 16 份输出工作只能由这一个块完成。</p>
 <p>另一种办法是先用一个内核算出中间特征，写一次显存。再启动第二个内核，让 16 个块分别读取这份结果，各算一部分输出。这样多了一次中间结果的存取，却省下了另外 15 次重复计算，也让更多线程块能同时工作。</p>
 <p><strong>中间结果的使用范围决定了适合的融合方式。</strong> 计算 <code>SiLU(g) × u</code> 时，两个点积结果都在同一个线程的寄存器里，可以直接完成激活和乘法。下投影阶段，同一行中间特征可能被 16 个线程块使用。此时需要在跨块共享中间结果的读写开销与重复计算的代价之间权衡。</p></article>
-<aside id="appendix"><details>
-<summary>九道练习与作答模板</summary>
-<ul><li><a href="task01.html">01　向量加法</a></li><li><a href="task02.html">02　矩阵转置</a></li><li><a href="task03.html">03　旋转位置编码</a></li><li><a href="task04.html">04　矩阵乘法</a></li><li><a href="task05.html">05　RMSNorm</a></li><li><a href="task06.html">06　Softmax</a></li><li><a href="task07.html">07　专家路由</a></li><li><a href="task08.html">08　分组矩阵乘法</a></li><li><a href="task09.html">09　融合专家计算</a></li></ul>
-</details>
-<details>
-<summary>补充阅读</summary>
-<ul>
-<li><a href="guide.html">实战营与 L2 考点对照、检测说明</a></li>
-<li><a href="moe.html">MoE 优化实录</a></li>
-<li><a href="gpu-guide.html">GPU 图解</a></li>
-</ul>
-</details>
-<details><summary>沐曦参考资料</summary><ul>
+<aside id="appendix"><details><summary>沐曦参考资料</summary><ul>
 <li><a href="https://developer.metax-tech.com/api/client/document/preview/463/C500_RuntimeAPIProgrammingGuide_CN.html">MACA 编程指南 · 编程模型与线程调度</a></li>
 <li><a href="https://developer.metax-tech.com/api/client/document/preview/378/C500_RuntimeAPIProgrammingGuide_CN.html">MACA 编程指南 · 内存层次</a></li>
 <li><a href="https://developer.metax-tech.com/api/client/document/preview/AI4S%20%E5%BA%94%E7%94%A8%E5%BC%80%E5%8F%91%E5%8F%82%E8%80%83/%E7%A7%91%E5%AD%A6%E8%AE%A1%E7%AE%97%E7%94%A8%E6%88%B7%E6%89%8B%E5%86%8C/%E6%9B%A6%E4%BA%91C500%E7%B3%BB%E5%88%97/3.8.0.x/split_files/%E5%B9%B6%E8%A1%8C%E7%BC%96%E7%A8%8B%E5%BA%93%E9%80%82%E9%85%8D.html">沐曦科学计算用户手册 · 并行编程库适配</a></li>
@@ -1898,7 +1890,8 @@ const chapters = [...document.querySelectorAll('.toc a')];
 const sections = chapters.map(a=>document.getElementById(a.hash.slice(1)));
 let active;
 function highlightChapter() {
-    const idx = sections.reduce((i,el,j)=>el && el.getBoundingClientRect().top<=128 ? j:i,0);
+    const atEnd = scrollY + innerHeight >= document.documentElement.scrollHeight - 1;
+    const idx = atEnd ? sections.length - 1 : sections.reduce((i,el,j)=>el && el.getBoundingClientRect().top<=128 ? j:i,0);
     if(active===chapters[idx]) return;
     active?.removeAttribute('aria-current');
     active=chapters[idx];
