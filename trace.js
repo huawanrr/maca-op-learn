@@ -158,19 +158,20 @@
     if(id==='broadcast'){
       let selected=6
       choose('系数分配',['每列一个','每行一个','共用一个'])
-      init('张量广播 · 选择输出格，查看共用的系数',229,mode=>{
+      init('选择输出格，查看系数的偏移量',229,mode=>{
         const weights=[[1,2,3,4],[2,4],[3]][mode]
-        const key=i=>[i%4,i>>2,0][mode]
-        const k=key(selected), w=weights[k]
-        const name=j=>['w['+j+']','w['+j+', 0]','k'][mode]
-        const shape=['(4,)','(2, 1)','标量'][mode]
+        const [sr,sc]=[[0,1],[1,0],[0,0]][mode]
+        const key=i=>Math.floor(i/4)*sr+i%4*sc
+        const k=key(selected)
+        const name=j=>['w['+j+']','w['+j+', 0]','w'][mode]
+        const shape=['(1, 4)','(2, 1)','(1, 1)'][mode]
         const x=j=>230+(j-(weights.length-1)/2)*112
         seq(4).forEach(j=>{
           const visible=j<weights.length
           cell(visible?x(j):230,22,106,visible?name(j)+' = '+weights[j]:'',
             !visible?'transparent':j===k?rust:sand,j===k?'white':ink)
         })
-        label(230,62,'系数形状 '+shape+'　·　输出 Y (2, 4)',grey)
+        label(230,62,'w '+shape+' → (2, 4)　·　stride = ('+sr+', '+sc+')',teal)
         seq(8).forEach(i=>{
           const r=i>>2,c=i%4,u=62+112*c,v=115+74*r
           const a=i+1,b=weights[key(i)],on=i===selected,shared=key(i)===k
@@ -185,9 +186,9 @@
           pick.onclick=()=>{selected=i;update()}
           pick.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick.onclick()}}
         })
-        const pos='['+(selected>>2)+', '+selected%4+']'
-        const reuse=['第 '+k+' 列的两个位置','第 '+k+' 行的四个位置','全部八个位置'][mode]
-        return 'Y'+pos+' = X'+pos+' × '+name(k)+' = '+(selected+1)*w+'。'+reuse+'共用系数 '+w+'。'
+        const r=Math.floor(selected/4),c=selected%4
+        const reuse=['换行时系数地址不变。','换列时系数地址不变。','换行、换列都读同一个数。'][mode]
+        return '位置 ['+r+', '+c+'] 的系数偏移为 '+r+' × '+sr+' + '+c+' × '+sc+' = '+k+'。'+reuse
       })
     }
     if(id==='vector'){

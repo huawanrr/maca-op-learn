@@ -2,7 +2,7 @@
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>性能上限 · MACA 算子实操</title><link rel="stylesheet" href="style.css"></head>
 <body><header><nav class="offnav"><a href="index.html#roof">← 返回正文</a></nav></header>
-<main class="reading"><p class="tag">A5　/　性能上限</p><h1>算力、带宽与 Roofline 模型</h1><p>沿用上一节中每个位置都有独立系数的情形，将两个形状相同的 FP32 张量逐元素相乘。设每个张量有 100 万个元素，两个输入各从显存读一次，输出写回显存一次。</p>
+<main class="reading"><p class="tag">A5　/　性能上限</p><h1>算力、带宽与 Roofline 模型</h1><p>将两个形状相同的 FP32 张量逐元素相乘，每个位置各读两个输入、写一个输出。设每个张量有 100 万个元素，两个输入各从显存读一次，输出写回显存一次。</p>
 <ul>
 <li><strong>计算量</strong>　每个位置做一次乘法，共 100 万次浮点运算。</li>
 <li><strong>数据传输量</strong>　每个位置读两个数、写一个数，共 12 字节。100 万个位置合计 1200 万字节，即 12 MB。</li>
