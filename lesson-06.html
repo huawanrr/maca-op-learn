@@ -142,36 +142,9 @@ s&#x27; &amp;= s\, e^{m-m&#x27;} + e^{x-m&#x27;}
 <p><strong>分母与最终概率的写回时机不同。</strong> 以第一个分数 1000 为例，依次读完前 1、2、3、4 项时，它在当前前缀中的概率分别约为 100%、26.9%、21.2% 和 13.4%。只有整行的 m 和 s 确定后，才能写出最终概率 [0.134, 0.366, 0.134, 0.366]。</p>
 <p>若片上空间无法保留整行分数，第一遍扫描求出 m 和 s，第二遍重新读取输入并写出概率。若后续只需要概率对向量的加权和，例如注意力中的值向量加权求和，还可以用同一因子 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>e</mi><mrow><mi>m</mi><mo>−</mo><msup><mi>m</mi><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msup></mrow></msup></mrow><annotation encoding="application/x-tex">e^{m-m&#x27;}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.9425em;"></span><span class="mord"><span class="mord mathnormal">e</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9425em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">m</span><span class="mbin mtight">−</span><span class="mord mtight"><span class="mord mathnormal mtight">m</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8278em;"><span style="top:-2.931em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="katex-sizing reset-size3 size1 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span> 缩放此前累积的加权和，最后统一除以 s，省去完整概率矩阵的写回。</p>
 <h3>分块归约与分母合并</h3>
-<p>实战营第 2 课 §03 介绍了 Online Softmax。夏令营仓库把这一步写成了可在注意力计算中复用的 <code>online_softmax</code> 宏。回到上表第 2 步，最大值从 1000 升到 1001。旧分母需要乘以约 0.368，再加上新数的贡献 1。</p>
-<div class="scroll"><table>
-<thead>
-<tr>
-<th>TileOPs 变量</th>
-<th>含义</th>
-<th style="text-align: right;">第 2 步</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>scores_scale</code></td>
-<td>旧分母的换算因子</td>
-<td style="text-align: right;">约 0.368</td>
-</tr>
-<tr>
-<td><code>scores_sum</code></td>
-<td>新块的指数和</td>
-<td style="text-align: right;">1</td>
-</tr>
-<tr>
-<td><code>logsum</code></td>
-<td>累计指数和</td>
-<td style="text-align: right;">约 1.368</td>
-</tr>
-</tbody>
-</table></div>
-<p>这里把每个数当成一块，按上例的指数尺度计算。实际并行时，每个线程可以先处理一整段。不同段得到的最大值可能不同，合并前仍要统一基准。</p>
+<p>前面的例子每次读入一个数。要让多个线程同时处理同一行，可以先把这一行分成几段，每个线程独立扫描一段。</p>
 <p>假设一行只有 [1000, 1001]，两个线程各看一个数。各自减去自己的最大值后，两个指数都是 1。直接把分母加成 2 就会把两个概率都算成 0.5，丢掉了原来两个分数的差距。</p>
-<p>每一段需要同时保存两个量，局部最大值 m 和在这个基准下算出的指数和 s。合并左右两段时，先选共同的最大值，再把两段的和换到同一个基准下。</p>
+<p>每一段需要同时保存局部最大值 m 和以它为基准的指数和 s。合并左右两段时，先取两个最大值中较大的一个，再把两段的指数和换算到这个共同基准下。</p>
 <div class="equation"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mtable rowspacing="0.25em" columnalign="right left" columnspacing="0em"><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><mi>m</mi></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mi>max</mi><mo>⁡</mo><mo stretchy="false">(</mo><msub><mi>m</mi><mn>1</mn></msub><mo separator="true">,</mo><msub><mi>m</mi><mn>2</mn></msub><mo stretchy="false">)</mo></mrow></mstyle></mtd></mtr><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><mi>s</mi></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><msub><mi>s</mi><mn>1</mn></msub><mtext> </mtext><msup><mi>e</mi><mrow><msub><mi>m</mi><mn>1</mn></msub><mo>−</mo><mi>m</mi></mrow></msup><mo>+</mo><msub><mi>s</mi><mn>2</mn></msub><mtext> </mtext><msup><mi>e</mi><mrow><msub><mi>m</mi><mn>2</mn></msub><mo>−</mo><mi>m</mi></mrow></msup></mrow></mstyle></mtd></mtr></mtable><annotation encoding="application/x-tex">\begin{aligned}
 m &amp;= \max(m_1,m_2) \\[2pt]
 s &amp;= s_1\, e^{m_1-m} + s_2\, e^{m_2-m}
